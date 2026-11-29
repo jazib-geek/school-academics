@@ -7,7 +7,24 @@ export const SALARY_COMPONENT_TYPES = {
   Bonus: 'Bonus',
   Fine: 'Fine',
   Advance: 'Advance',
+  AdjustmentAdd: 'AdjustmentAdd',
+  AdjustmentDeduct: 'AdjustmentDeduct',
+  SandwichHolidayDeduction: 'SandwichHolidayDeduction',
 }
+
+/** Types that allow several entries in the same month. */
+export const MULTI_ENTRY_SALARY_COMPONENT_TYPES = [
+  SALARY_COMPONENT_TYPES.AdjustmentAdd,
+  SALARY_COMPONENT_TYPES.AdjustmentDeduct,
+  SALARY_COMPONENT_TYPES.SandwichHolidayDeduction,
+]
+
+export const isMultiEntrySalaryComponent = (type) =>
+  MULTI_ENTRY_SALARY_COMPONENT_TYPES.includes(type)
+
+/** Added by salary calculation; shown but not editable. */
+export const isSystemSalaryComponent = (type) =>
+  type === SALARY_COMPONENT_TYPES.SandwichHolidayDeduction
 
 /** Last calendar day of a year/month (1–12). Used when current-month deductions count as paid. */
 export const lastDayOfSalaryMonth = (year, month) =>
@@ -19,6 +36,8 @@ export const EDITABLE_SALARY_COMPONENT_TYPES = [
   SALARY_COMPONENT_TYPES.Bonus,
   SALARY_COMPONENT_TYPES.Fine,
   SALARY_COMPONENT_TYPES.Advance,
+  SALARY_COMPONENT_TYPES.AdjustmentAdd,
+  SALARY_COMPONENT_TYPES.AdjustmentDeduct,
 ]
 
 /** KPI strip order on Salary Adjustments (all-time). Fine and Advance are excluded. */
@@ -40,6 +59,9 @@ export const SALARY_COMPONENT_TYPE_LABELS = {
   [SALARY_COMPONENT_TYPES.Bonus]: 'Bonus',
   [SALARY_COMPONENT_TYPES.Fine]: 'Fine',
   [SALARY_COMPONENT_TYPES.Advance]: 'Advance',
+  [SALARY_COMPONENT_TYPES.AdjustmentAdd]: 'Manual adjustment (+)',
+  [SALARY_COMPONENT_TYPES.AdjustmentDeduct]: 'Manual adjustment (-)',
+  [SALARY_COMPONENT_TYPES.SandwichHolidayDeduction]: 'Sandwich deduction',
 }
 
 export const MONTH_OPTIONS = [

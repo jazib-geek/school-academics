@@ -34,6 +34,23 @@ function bonusTotal(row) {
   return Number(row.bonus || 0) + Number(row.cleanSheetBonus || 0)
 }
 
+function manualAdjustmentTotal(row) {
+  return (
+    row.manualAdjustment ??
+    row.adjustment ??
+    Number(row.adjustmentAdd || 0) - Number(row.adjustmentDeduct || 0)
+  )
+}
+
+function sandwichDeductionTotal(row) {
+  return Number(row.sandwichDeduction || 0)
+}
+
+const formatSignedAmount = (value) => {
+  const amount = Math.round(Number(value || 0))
+  return amount < 0 ? `-${formatAmount(-amount)}` : formatAmount(amount)
+}
+
 function escapeHtml(value) {
   return String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -42,13 +59,59 @@ function escapeHtml(value) {
     .replace(/"/g, '&quot;')
 }
 
+/** Print via hidden iframe — avoids blank popup + immediate close canceling the dialog. */
+function printHtmlDocument(html) {
+  const frame = document.createElement('iframe')
+  frame.setAttribute('title', 'Print')
+  frame.style.cssText =
+    'position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0;pointer-events:none;'
+  document.body.appendChild(frame)
+
+  const frameWindow = frame.contentWindow
+  const frameDocument = frame.contentDocument || frameWindow?.document
+  if (!frameWindow || !frameDocument) {
+    frame.remove()
+    return
+  }
+
+  frameDocument.open()
+  frameDocument.write(html)
+  frameDocument.close()
+
+  let cleaned = false
+  const cleanup = () => {
+    if (cleaned) return
+    cleaned = true
+    frame.remove()
+  }
+
+  const triggerPrint = () => {
+    try {
+      frameWindow.focus()
+      frameWindow.print()
+    } catch {
+      cleanup()
+    }
+  }
+
+  frameWindow.addEventListener('afterprint', cleanup)
+  // Fallback if afterprint never fires
+  setTimeout(cleanup, 60_000)
+
+  if (frameDocument.readyState === 'complete') {
+    setTimeout(triggerPrint, 200)
+  } else {
+    frame.onload = () => setTimeout(triggerPrint, 200)
+  }
+}
+
 function printReport(rows, monthLabel, year) {
   const tableRows = rows
     .map(
       (row) => `
       <tr>
         <td>${row.employeeId}</td>
-        <td>${row.employeeName || ''}</td>
+        <td>${escapeHtml(row.employeeName || '')}</td>
         <td>${formatAmount(row.basicSalary)}</td>
         <td>${row.presentDaysCount}</td>
         <td>${row.lateComingsCount}</td>
@@ -57,6 +120,8 @@ function printReport(rows, monthLabel, year) {
         <td>${formatAmount(row.workingDaysSalary)}</td>
         <td>${formatAmount(row.loanAndSecurityCharges ?? Number(row.loan || 0) + Number(row.securityCharges || 0) + Number(row.advance || 0))}</td>
         <td>${formatAmount(bonusTotal(row))}</td>
+        <td>${formatSignedAmount(manualAdjustmentTotal(row))}</td>
+        <td>${formatAmount(sandwichDeductionTotal(row))}</td>
         <td>${formatAmount(row.netSalary)}</td>
       </tr>`,
     )
@@ -73,11 +138,11 @@ function printReport(rows, monthLabel, year) {
             <tr>
               <th>ID</th><th>Name</th><th>Basic Salary</th><th>Days Present</th><th>LC</th>
               <th>Late Deduction</th><th>Absent Deduction</th><th>Working Days Salary</th>
-              <th>Loan/SC/Adv</th><th>Bonus</th><th>Net Salary</th>
+              <th>Loan/SC/Adv</th><th>Bonus</th><th>Manual adjustment</th><th>Sandwich deduction</th><th>Net Salary</th>
             </tr>
           </thead>
           <tbody>${tableRows}</tbody>
-          <tfoot><tr><td colspan="10" style="text-align:right;font-weight:bold;">Total</td><td style="font-weight:bold;">${formatAmount(totalNet)}</td></tr></tfoot>
+          <tfoot><tr><td colspan="12" style="text-align:right;font-weight:bold;">Total</td><td style="font-weight:bold;">${formatAmount(totalNet)}</td></tr></tfoot>
         </table>
         <style>
           @media print { @page { size: landscape; } }
@@ -89,13 +154,7 @@ function printReport(rows, monthLabel, year) {
       </body>
     </html>`
 
-  const win = window.open('', '', 'width=1000,height=700')
-  if (!win) return
-  win.document.write(html)
-  win.document.close()
-  win.focus()
-  win.print()
-  win.close()
+  printHtmlDocument(html)
 }
 
 function printSlips(rows, monthLabel, year) {
@@ -117,6 +176,40 @@ function printSlips(rows, monthLabel, year) {
       cleanSheetAmount > 0
         ? `<tr><td style="border:1px solid #000;padding:3px 5px;">${escapeHtml(row.cleanSheetBonusName || 'Clean sheet bonus')}:</td><td style="border:1px solid #000;padding:3px 5px;">${formatAmount(cleanSheetAmount)}</td></tr>`
         : ''
+    const adjustmentLines = (row.adjustments || [])
+      .map((line) => {
+        const isSandwich = line.type === 'SandwichHolidayDeduction'
+        const label =
+          line.description ||
+          (isSandwich
+            ? 'Sandwich deduction'
+            : line.isDeduction
+              ? 'Manual adjustment (-)'
+              : 'Manual adjustment (+)')
+        const amount = line.isDeduction
+          ? `-${formatAmount(line.amount)}`
+          : formatAmount(line.amount)
+        return `<tr><td style="border:1px solid #000;padding:3px 5px;">${escapeHtml(label)}:</td><td style="border:1px solid #000;padding:3px 5px;">${amount}</td></tr>`
+      })
+      .join('')
+
+    const negativeConduct = Number(row.negativeConductCount || 0)
+    const positiveConduct = Number(row.positiveConductCount || 0)
+    const conductParts = []
+    if (negativeConduct > 0) {
+      conductParts.push(
+        `${negativeConduct} negative conduct${negativeConduct === 1 ? '' : 's'}`,
+      )
+    }
+    if (positiveConduct > 0) {
+      conductParts.push(
+        `${positiveConduct} positive conduct${positiveConduct === 1 ? '' : 's'}`,
+      )
+    }
+    const conductLine =
+      conductParts.length > 0
+        ? `<tr><td style="border:1px solid #000;padding:3px 5px;">Conduct:</td><td style="border:1px solid #000;padding:3px 5px;">${escapeHtml(conductParts.join(', '))}</td></tr>`
+        : ''
 
     slipsHtml += `
       <div class="salary-slip" style="width:48%;border:1px solid #000;margin:1%;padding:6px;border-radius:6px;font-size:11px;box-sizing:border-box;page-break-inside:avoid;">
@@ -134,6 +227,8 @@ function printSlips(rows, monthLabel, year) {
             <tr><td style="border:1px solid #000;padding:3px 5px;">Loan / SC / Advance:</td><td style="border:1px solid #000;padding:3px 5px;">${formatAmount(row.loanAndSecurityCharges ?? Number(row.loan || 0) + Number(row.securityCharges || 0) + Number(row.advance || 0))}</td></tr>
             ${bonusLine}
             ${cleanSheetLine}
+            ${adjustmentLines}
+            ${conductLine}
             <tr><td style="border:1px solid #000;padding:3px 5px;font-weight:bold;">Net Salary:</td><td style="border:1px solid #000;padding:3px 5px;font-weight:bold;">${formatAmount(row.netSalary)}</td></tr>
           </tbody>
         </table>
@@ -152,13 +247,7 @@ function printSlips(rows, monthLabel, year) {
       </body>
     </html>`
 
-  const win = window.open('', '', 'width=900,height=700')
-  if (!win) return
-  win.document.write(html)
-  win.document.close()
-  win.focus()
-  win.print()
-  win.close()
+  printHtmlDocument(html)
 }
 
 function EmployeeSalaryCalculatorPage() {
@@ -378,18 +467,27 @@ function EmployeeSalaryCalculatorPage() {
                       <th className="px-3 py-2 text-right font-semibold">Working Days Salary</th>
                       <th className="px-3 py-2 text-right font-semibold">Loan/SC/Adv</th>
                       <th className="px-3 py-2 text-right font-semibold">Bonus</th>
+                      <th className="px-3 py-2 text-right font-semibold">Manual adjustment</th>
+                      <th className="px-3 py-2 text-right font-semibold">Sandwich deduction</th>
                       <th className="px-3 py-2 text-right font-semibold">Net Salary</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 bg-white">
                     {!rows.length ? (
                       <tr>
-                        <td colSpan={11} className="px-3 py-8 text-center text-slate-500">
+                        <td colSpan={13} className="px-3 py-8 text-center text-slate-500">
                           Select month/year and calculate to see results.
                         </td>
                       </tr>
                     ) : (
-                      rows.map((row) => (
+                      rows.map((row) => {
+                        const manualLines = (row.adjustments || []).filter(
+                          (line) => line.type !== 'SandwichHolidayDeduction',
+                        )
+                        const sandwichLines = (row.adjustments || []).filter(
+                          (line) => line.type === 'SandwichHolidayDeduction',
+                        )
+                        return (
                         <tr key={row.employeeId} className="hover:bg-slate-50">
                           <td className="px-3 py-1.5">{row.employeeId}</td>
                           <td className="px-3 py-1.5">{row.employeeName}</td>
@@ -406,15 +504,32 @@ function EmployeeSalaryCalculatorPage() {
                             )}
                           </td>
                           <td className="px-3 py-1.5 text-right tabular-nums">{formatAmount(bonusTotal(row))}</td>
+                          <td
+                            className="px-3 py-1.5 text-right tabular-nums"
+                            title={manualLines
+                              .map((line) => `${line.isDeduction ? '-' : '+'}${formatAmount(line.amount)} ${line.description || ''}`)
+                              .join('\n')}
+                          >
+                            {formatSignedAmount(manualAdjustmentTotal(row))}
+                          </td>
+                          <td
+                            className="px-3 py-1.5 text-right tabular-nums"
+                            title={sandwichLines
+                              .map((line) => `${formatAmount(line.amount)} ${line.description || ''}`)
+                              .join('\n')}
+                          >
+                            {formatAmount(sandwichDeductionTotal(row))}
+                          </td>
                           <td className="px-3 py-1.5 text-right tabular-nums font-semibold">{formatAmount(row.netSalary)}</td>
                         </tr>
-                      ))
+                        )
+                      })
                     )}
                   </tbody>
                   {rows.length > 0 && (
                     <tfoot>
                       <tr className="bg-slate-50">
-                        <td colSpan={10} className="px-3 py-2 text-right font-semibold text-slate-700">
+                        <td colSpan={12} className="px-3 py-2 text-right font-semibold text-slate-700">
                           Total net
                         </td>
                         <td className="px-3 py-2 text-right font-bold tabular-nums text-[var(--campus-primary)]">

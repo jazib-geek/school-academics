@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   Award,
   Banknote,
+  CalendarX2,
   Clock3,
   Gift,
   HandCoins,
@@ -37,7 +38,9 @@ import {
   EDITABLE_SALARY_COMPONENT_TYPES,
   isFutureSalaryPeriod,
   isCurrentSalaryPeriod,
+  isMultiEntrySalaryComponent,
   isPastSalaryPeriod,
+  isSystemSalaryComponent,
   isSalaryComponentPeriodSettled,
   KPI_SALARY_COMPONENT_TYPES,
   MONTH_OPTIONS,
@@ -101,6 +104,33 @@ const TYPE_META = {
     bar: 'bg-rose-500',
     barTrack: 'bg-rose-100',
   },
+  [SALARY_COMPONENT_TYPES.AdjustmentAdd]: {
+    label: 'Manual adjustment (+)',
+    icon: Plus,
+    badge: 'bg-teal-50 text-teal-800 ring-teal-200',
+    card: 'border-teal-200/80 bg-white',
+    iconWrap: 'bg-teal-600 text-white shadow-teal-200',
+    bar: 'bg-teal-500',
+    barTrack: 'bg-teal-100',
+  },
+  [SALARY_COMPONENT_TYPES.AdjustmentDeduct]: {
+    label: 'Manual adjustment (-)',
+    icon: MinusCircle,
+    badge: 'bg-orange-50 text-orange-800 ring-orange-200',
+    card: 'border-orange-200/80 bg-white',
+    iconWrap: 'bg-orange-600 text-white shadow-orange-200',
+    bar: 'bg-orange-500',
+    barTrack: 'bg-orange-100',
+  },
+  [SALARY_COMPONENT_TYPES.SandwichHolidayDeduction]: {
+    label: 'Sandwich deduction',
+    icon: CalendarX2,
+    badge: 'bg-slate-100 text-slate-700 ring-slate-300',
+    card: 'border-slate-200/80 bg-white',
+    iconWrap: 'bg-slate-600 text-white shadow-slate-200',
+    bar: 'bg-slate-500',
+    barTrack: 'bg-slate-100',
+  },
 }
 
 const emptyForm = () => {
@@ -155,7 +185,10 @@ const completenessTone = (paidPct) => {
 }
 
 const entryStatusMeta = (componentType, month, year) => {
-  if (componentType === SALARY_COMPONENT_TYPES.Bonus) {
+  if (
+    componentType === SALARY_COMPONENT_TYPES.Bonus ||
+    componentType === SALARY_COMPONENT_TYPES.AdjustmentAdd
+  ) {
     return {
       label: 'Awarded',
       Icon: Award,
@@ -502,6 +535,7 @@ function EmployeeLoansPage() {
   }
 
   const startEdit = (row) => {
+    if (isSystemSalaryComponent(row.componentType)) return
     if (
       isPastSalaryPeriod(row.month, row.year) &&
       !canEditPast
@@ -521,7 +555,7 @@ function EmployeeLoansPage() {
   }
 
   const findExistingEntry = (month, year, componentType) => {
-    if (!componentType) return null
+    if (!componentType || isMultiEntrySalaryComponent(componentType)) return null
     return (
       rows.find(
         (row) =>
@@ -558,6 +592,7 @@ function EmployeeLoansPage() {
       const month = Number(form.month)
       const year = Number(form.year)
       await upsertEmployeeSalaryComponent({
+        id: editingId && isMultiEntrySalaryComponent(form.componentType) ? editingId : null,
         employeeId: Number(employeeId),
         month,
         year,
@@ -592,6 +627,10 @@ function EmployeeLoansPage() {
     }
     if (!form.month || !form.year || !form.componentType || form.amount === '') {
       toast.error('Please fill month, year, type, and amount.')
+      return
+    }
+    if (isMultiEntrySalaryComponent(form.componentType) && !form.description?.trim()) {
+      toast.error('Please enter a reason for this adjustment.')
       return
     }
     if (needsGeneratedWarning) {
@@ -1100,10 +1139,16 @@ function EmployeeLoansPage() {
                         </label>
 
                         <label className="block">
-                          <span className="mb-1 block text-[12px] font-medium text-slate-600">Description</span>
+                          <span className="mb-1 block text-[12px] font-medium text-slate-600">
+                            {isMultiEntrySalaryComponent(form.componentType) ? 'Reason' : 'Description'}
+                          </span>
                           <input
                             className={inputClass}
-                            placeholder="Optional note"
+                            placeholder={
+                              isMultiEntrySalaryComponent(form.componentType)
+                                ? 'Why is this adjustment made?'
+                                : 'Optional note'
+                            }
                             value={form.description}
                             onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
                           />
@@ -1144,8 +1189,8 @@ function EmployeeLoansPage() {
                       <div className="border-b border-slate-100 px-3 py-2.5 md:px-4">
                         <h2 className="text-base font-semibold text-slate-800">This month's entries</h2>
                         <p className="text-[12px] text-slate-500">
-                          {periodLabel} · {periodRows.length} of {EDITABLE_SALARY_COMPONENT_TYPES.length}{' '}
-                          types filled
+                          {periodLabel} · {periodRows.length}{' '}
+                          {periodRows.length === 1 ? 'entry' : 'entries'}
                         </p>
                       </div>
 
@@ -1217,7 +1262,9 @@ function EmployeeLoansPage() {
                                       </span>
                                     </td>
                                     <td className="px-3 py-1.5">
-                                      {canMutatePeriod ? (
+                                      {isSystemSalaryComponent(row.componentType) ? (
+                                        <span className="block text-right text-[12px] text-slate-400">Automatic</span>
+                                      ) : canMutatePeriod ? (
                                       <div className="flex justify-end gap-1">
                                         <button
                                           type="button"

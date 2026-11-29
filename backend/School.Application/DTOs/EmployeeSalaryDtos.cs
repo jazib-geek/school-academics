@@ -13,6 +13,8 @@ public class EmployeeSalaryComponentDto
 
 public class UpsertEmployeeSalaryComponentDto
 {
+    /// <summary>Row to update for multi-entry types (adjustments). Null adds a new entry.</summary>
+    public int? Id { get; set; }
     public int EmployeeId { get; set; }
     public int Month { get; set; }
     public int Year { get; set; }
@@ -43,11 +45,15 @@ public class RecalculateEmployeeSalaryRequestDto
 public class CampusPayrollSettingsDto
 {
     public decimal TeaAllowance { get; set; }
+    public bool SandwichHolidayRuleEnabled { get; set; }
 }
 
 public class UpdateCampusPayrollSettingsDto
 {
     public decimal TeaAllowance { get; set; }
+
+    /// <summary>Null leaves the current setting unchanged.</summary>
+    public bool? SandwichHolidayRuleEnabled { get; set; }
 }
 
 public class StartEmployeeSalaryCalculationRequestDto
@@ -87,7 +93,28 @@ public class EmployeeSalaryRowDto
     public decimal CleanSheetBonus { get; set; }
     public string? CleanSheetBonusName { get; set; }
     public decimal TeaAllowance { get; set; }
+    public decimal AdjustmentAdd { get; set; }
+    public decimal AdjustmentDeduct { get; set; }
+    public decimal SandwichDeduction { get; set; }
+    /// <summary>Manual only: AdjustmentAdd − AdjustmentDeduct (may be negative). Sandwich is separate.</summary>
+    public decimal ManualAdjustment => AdjustmentAdd - AdjustmentDeduct;
+    /// <summary>Alias of <see cref="ManualAdjustment"/> for older clients.</summary>
+    public decimal Adjustment => ManualAdjustment;
+    public IReadOnlyList<EmployeeSalaryAdjustmentLineDto> Adjustments { get; set; } =
+        Array.Empty<EmployeeSalaryAdjustmentLineDto>();
+    /// <summary>Teacher-conduct notes in the salary month with only positive tags.</summary>
+    public int PositiveConductCount { get; set; }
+    /// <summary>Teacher-conduct notes in the salary month with any negative tag.</summary>
+    public int NegativeConductCount { get; set; }
     public decimal NetSalary { get; set; }
+}
+
+public class EmployeeSalaryAdjustmentLineDto
+{
+    public string Type { get; set; } = string.Empty;
+    public decimal Amount { get; set; }
+    public string? Description { get; set; }
+    public bool IsDeduction { get; set; }
 }
 
 public class EmployeeSalaryCalculationResultDto

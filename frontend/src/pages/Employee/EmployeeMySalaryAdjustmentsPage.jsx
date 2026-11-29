@@ -18,8 +18,10 @@ import {
   EDITABLE_SALARY_COMPONENT_TYPES,
   getPakistanYearMonth,
   isSalaryComponentPeriodSettled,
+  isSystemSalaryComponent,
   KPI_SALARY_COMPONENT_TYPES,
   MONTH_OPTIONS,
+  SALARY_COMPONENT_TYPE_LABELS,
   SALARY_COMPONENT_TYPES,
 } from '../../constants/salaryComponents'
 import {
@@ -91,7 +93,10 @@ const completenessTone = (paidPct) => {
 }
 
 const entryStatusMeta = (componentType, month, year) => {
-  if (componentType === SALARY_COMPONENT_TYPES.Bonus) {
+  if (
+    componentType === SALARY_COMPONENT_TYPES.Bonus ||
+    componentType === SALARY_COMPONENT_TYPES.AdjustmentAdd
+  ) {
     return {
       label: 'Awarded',
       Icon: Award,
@@ -160,7 +165,8 @@ function EmployeeMySalaryAdjustmentsPage() {
         (row) =>
           Number(row.month) === Number(month) &&
           Number(row.year) === Number(year) &&
-          EDITABLE_SALARY_COMPONENT_TYPES.includes(row.componentType) &&
+          (EDITABLE_SALARY_COMPONENT_TYPES.includes(row.componentType) ||
+            isSystemSalaryComponent(row.componentType)) &&
           Number(row.amount) !== 0,
       ),
     [rows, month, year],
@@ -393,7 +399,7 @@ function EmployeeMySalaryAdjustmentsPage() {
             <p className="text-[11px] text-[var(--emp-text-muted)]">
               {isLoading
                 ? `${periodLabel} · Loading…`
-                : `${periodLabel} · ${periodRows.length} of ${EDITABLE_SALARY_COMPONENT_TYPES.length} types`}
+                : `${periodLabel} · ${periodRows.length} ${periodRows.length === 1 ? 'entry' : 'entries'}`}
             </p>
           </div>
 
@@ -410,7 +416,7 @@ function EmployeeMySalaryAdjustmentsPage() {
             <ul className="divide-y divide-[var(--emp-border)]">
               {periodRows.map((row) => {
                 const meta = TYPE_META[row.componentType] || {
-                  label: row.componentType,
+                  label: SALARY_COMPONENT_TYPE_LABELS[row.componentType] || row.componentType,
                   icon: HandCoins,
                   iconWrap: 'bg-slate-500 text-white',
                 }

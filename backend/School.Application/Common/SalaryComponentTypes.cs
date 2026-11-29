@@ -11,6 +11,9 @@ public static class SalaryComponentTypes
     public const string CleanSheetBonus = "CleanSheetBonus";
     public const string Fine = "Fine";
     public const string Advance = "Advance";
+    public const string AdjustmentAdd = "AdjustmentAdd";
+    public const string AdjustmentDeduct = "AdjustmentDeduct";
+    public const string SandwichHolidayDeduction = "SandwichHolidayDeduction";
 
     public static readonly IReadOnlyList<string> EditableTypes =
     [
@@ -19,11 +22,33 @@ public static class SalaryComponentTypes
         Bonus,
         Fine,
         Advance,
+        AdjustmentAdd,
+        AdjustmentDeduct,
+    ];
+
+    /// <summary>Types that may have several rows for the same employee and month; amounts are summed.</summary>
+    public static readonly IReadOnlyList<string> MultiEntryTypes =
+    [
+        AdjustmentAdd,
+        AdjustmentDeduct,
+        SandwichHolidayDeduction,
     ];
 
     public static bool IsEditable(string? type) =>
         !string.IsNullOrWhiteSpace(type) &&
         EditableTypes.Contains(type, StringComparer.OrdinalIgnoreCase);
+
+    public static bool IsMultiEntry(string? type) =>
+        !string.IsNullOrWhiteSpace(type) &&
+        MultiEntryTypes.Contains(type, StringComparer.OrdinalIgnoreCase);
+
+    public static bool IsManualAdjustment(string? type) =>
+        string.Equals(type, AdjustmentAdd, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(type, AdjustmentDeduct, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Built by salary calculation only; not creatable/editable via salary adjustments API.</summary>
+    public static bool IsSystemGenerated(string? type) =>
+        string.Equals(type, SandwichHolidayDeduction, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Editable adjustment types plus BasicSalary (month snapshot editor).</summary>
     public static bool IsAdjustmentManaged(string? type) =>

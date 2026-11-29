@@ -18,7 +18,7 @@ public class CampusPayrollSettingsService : ICampusPayrollSettingsService
     public async Task<CampusPayrollSettingsDto> GetAsync(CancellationToken cancellationToken = default)
     {
         var row = await EnsureRowAsync(cancellationToken);
-        return new CampusPayrollSettingsDto { TeaAllowance = row.TeaAllowance };
+        return Map(row);
     }
 
     public async Task<CampusPayrollSettingsDto> UpdateAsync(
@@ -30,9 +30,18 @@ public class CampusPayrollSettingsService : ICampusPayrollSettingsService
 
         var row = await EnsureRowAsync(cancellationToken);
         row.TeaAllowance = Math.Round(request.TeaAllowance, 2);
+        if (request.SandwichHolidayRuleEnabled.HasValue)
+            row.SandwichHolidayRuleEnabled = request.SandwichHolidayRuleEnabled.Value;
         await _context.SaveChangesAsync(cancellationToken);
-        return new CampusPayrollSettingsDto { TeaAllowance = row.TeaAllowance };
+        return Map(row);
     }
+
+    private static CampusPayrollSettingsDto Map(CampusPayrollSettings row) =>
+        new()
+        {
+            TeaAllowance = row.TeaAllowance,
+            SandwichHolidayRuleEnabled = row.SandwichHolidayRuleEnabled,
+        };
 
     private async Task<CampusPayrollSettings> EnsureRowAsync(CancellationToken cancellationToken)
     {

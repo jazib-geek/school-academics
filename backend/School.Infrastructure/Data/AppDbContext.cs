@@ -830,8 +830,7 @@ public class AppDbContext : DbContext
         {
             entity.ToTable("tblCampusPayrollSettings", "dbo");
             entity.HasKey(e => e.ID);
-            entity.Property(e => e.TeaAllowance).HasColumnType("decimal(18,2)");
-        });
+            entity.Property(e => e.TeaAllowance).HasColumnType("decimal(18,2)");        });
         modelBuilder.Entity<CampusProfile>(entity =>
         {
             entity.ToTable("tblCampusProfile", "dbo");

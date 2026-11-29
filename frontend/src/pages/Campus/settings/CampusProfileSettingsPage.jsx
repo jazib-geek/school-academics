@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   Banknote,
   Building2,
@@ -24,6 +25,7 @@ import {
 import { PermissionControl } from '../../../components/campus/CampusPermissionUi.jsx'
 import { hasCampusPermission } from '../../../services/authService'
 import { getCampusProfile, updateCampusProfile } from '../../../services/campusProfileService'
+import { getPayrollSettings, updatePayrollSettings } from '../../../services/payrollSettingsService'
 import { normalizeSchoolLogo } from '../../../utils/campusBranding'
 import {
   BIOMETRIC_ATTENDANCE_TYPES,
@@ -94,6 +96,8 @@ const emptyForm = () => {
     cleanSheetBonusName: CLEAN_SHEET_BONUS_NAME,
     cleanSheetBonusDescription: CLEAN_SHEET_BONUS_DESCRIPTION,
     cleanSheetBonusAmount: '500',
+    teaAllowance: '0',
+    sandwichHolidayRuleEnabled: true,
   }
 }
 
@@ -137,14 +141,20 @@ const mapDtoToForm = (dto) => {
       n.cleanSheetBonusAmount != null && n.cleanSheetBonusAmount !== ''
         ? String(n.cleanSheetBonusAmount)
         : '500',
+    teaAllowance: '0',
+    sandwichHolidayRuleEnabled: true,
   }
 }
 
 function CampusProfileSettingsPage() {
   const canManage = hasCampusPermission('manage_campus_profile')
+  const [searchParams] = useSearchParams()
   const [form, setForm] = useState(emptyForm)
   const [savedForm, setSavedForm] = useState(emptyForm)
-  const [activeSection, setActiveSection] = useState('general')
+  const [activeSection, setActiveSection] = useState(() => {
+    const section = searchParams.get('section')
+    return SETTINGS_SECTIONS.some((item) => item.id === section) ? section : 'general'
+  })
   const [isLoading, setIsLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
   const isZkTeco = form.biometricAttendanceType === BIOMETRIC_ATTENDANCE_TYPES.ZkTeco
@@ -153,8 +163,12 @@ function CampusProfileSettingsPage() {
   const load = useCallback(async () => {
     setIsLoading(true)
     try {
-      const data = await getCampusProfile()
-      const mapped = mapDtoToForm(data)
+      const [data, payroll] = await Promise.all([getCampusProfile(), getPayrollSettings()])
+      const mapped = {
+        ...mapDtoToForm(data),
+        teaAllowance: String(payroll?.teaAllowance ?? 0),
+        sandwichHolidayRuleEnabled: payroll?.sandwichHolidayRuleEnabled ?? true,
+      }
       setForm(mapped)
       setSavedForm(mapped)
       if (data) persistCampusProfile(data)
@@ -282,6 +296,12 @@ function CampusProfileSettingsPage() {
       return
     }
 
+    const teaAmount = Number(form.teaAllowance)
+    if (!Number.isFinite(teaAmount) || teaAmount < 0) {
+      toast.error('Enter a valid tea allowance amount.')
+      return
+    }
+
     setIsSaving(true)
     try {
       const payload = {
@@ -320,8 +340,18 @@ function CampusProfileSettingsPage() {
         cleanSheetBonusDescription: form.cleanSheetBonusDescription.trim() || null,
         cleanSheetBonusAmount: Number(form.cleanSheetBonusAmount || 0),
       }
-      const saved = await updateCampusProfile(payload)
-      const mapped = mapDtoToForm(saved)
+      const [saved, payroll] = await Promise.all([
+        updateCampusProfile(payload),
+        updatePayrollSettings({
+          teaAllowance: teaAmount,
+          sandwichHolidayRuleEnabled: form.sandwichHolidayRuleEnabled,
+        }),
+      ])
+      const mapped = {
+        ...mapDtoToForm(saved),
+        teaAllowance: String(payroll?.teaAllowance ?? teaAmount),
+        sandwichHolidayRuleEnabled: payroll?.sandwichHolidayRuleEnabled ?? form.sandwichHolidayRuleEnabled,
+      }
       setForm(mapped)
       setSavedForm(mapped)
       persistCampusProfile(saved)
@@ -564,57 +594,96 @@ function CampusProfileSettingsPage() {
         )
       case 'salary':
         return (
-          <SettingsCard
-            title="Clean sheet bonus"
-            description="A clean sheet means the employee had no late comings and no absences in the month."
-          >
-            <div className="-mt-3 divide-y divide-slate-100 border-b border-slate-100">
-              <SettingsToggle
-                name="cleanSheetBonusEnabled"
-                checked={form.cleanSheetBonusEnabled}
-                disabled={!canManage}
-                onChange={onChange}
-                label="Clean sheet bonus"
-                description="Add this bonus when salaries are calculated for employees with a clean sheet."
-              />
-            </div>
-            <div className={`mt-4 grid gap-4 sm:grid-cols-2 ${form.cleanSheetBonusEnabled ? '' : 'opacity-60'}`}>
-              <SettingsField label="Bonus name">
-                <input
-                  name="cleanSheetBonusName"
-                  className={inputClass}
-                  value={form.cleanSheetBonusName}
-                  disabled={!canManage || !form.cleanSheetBonusEnabled}
-                  onChange={onChange}
-                />
-              </SettingsField>
+          <>
+            <SettingsCard
+              title="Tea allowance"
+              description="Monthly tea allowance added when salaries are calculated."
+            >
               <SettingsField label="Amount">
                 <input
                   {...DECIMAL_INPUT_ATTRS}
-                  name="cleanSheetBonusAmount"
-                  className={inputClass}
-                  value={form.cleanSheetBonusAmount}
-                  disabled={!canManage || !form.cleanSheetBonusEnabled}
+                  name="teaAllowance"
+                  className={`${inputClass} max-w-xs`}
+                  value={form.teaAllowance}
+                  disabled={!canManage}
                   onChange={(event) =>
                     setForm((previous) => ({
                       ...previous,
-                      cleanSheetBonusAmount: readDecimalInput(event, 2),
+                      teaAllowance: readDecimalInput(event, 2),
                     }))
                   }
                 />
               </SettingsField>
-              <SettingsField label="Description" className="sm:col-span-2">
-                <textarea
-                  name="cleanSheetBonusDescription"
-                  rows={3}
-                  className={`${inputClass} h-auto py-2`}
-                  value={form.cleanSheetBonusDescription}
-                  disabled={!canManage || !form.cleanSheetBonusEnabled}
+            </SettingsCard>
+
+            <SettingsCard
+              title="Sandwich deduction"
+              description="When an employee is absent on either side of a Sunday or holiday (for example Saturday before Sunday), one day's salary is also deducted for each of those off days. This is calculated automatically; use a manual adjustment (+) with a reason if you need to give the amount back."
+            >
+              <div className="-mt-3 divide-y divide-slate-100">
+                <SettingsToggle
+                  name="sandwichHolidayRuleEnabled"
+                  checked={form.sandwichHolidayRuleEnabled}
+                  disabled={!canManage}
                   onChange={onChange}
+                  label="Sandwich deduction"
+                  description="Apply this rule when salaries are calculated."
                 />
-              </SettingsField>
-            </div>
-          </SettingsCard>
+              </div>
+            </SettingsCard>
+
+            <SettingsCard
+              title="Clean sheet bonus"
+              description="A clean sheet means the employee had no late comings and no absences in the month."
+            >
+              <div className="-mt-3 divide-y divide-slate-100 border-b border-slate-100">
+                <SettingsToggle
+                  name="cleanSheetBonusEnabled"
+                  checked={form.cleanSheetBonusEnabled}
+                  disabled={!canManage}
+                  onChange={onChange}
+                  label="Clean sheet bonus"
+                  description="Add this bonus when salaries are calculated for employees with a clean sheet."
+                />
+              </div>
+              <div className={`mt-4 grid gap-4 sm:grid-cols-2 ${form.cleanSheetBonusEnabled ? '' : 'opacity-60'}`}>
+                <SettingsField label="Bonus name">
+                  <input
+                    name="cleanSheetBonusName"
+                    className={inputClass}
+                    value={form.cleanSheetBonusName}
+                    disabled={!canManage || !form.cleanSheetBonusEnabled}
+                    onChange={onChange}
+                  />
+                </SettingsField>
+                <SettingsField label="Amount">
+                  <input
+                    {...DECIMAL_INPUT_ATTRS}
+                    name="cleanSheetBonusAmount"
+                    className={inputClass}
+                    value={form.cleanSheetBonusAmount}
+                    disabled={!canManage || !form.cleanSheetBonusEnabled}
+                    onChange={(event) =>
+                      setForm((previous) => ({
+                        ...previous,
+                        cleanSheetBonusAmount: readDecimalInput(event, 2),
+                      }))
+                    }
+                  />
+                </SettingsField>
+                <SettingsField label="Description" className="sm:col-span-2">
+                  <textarea
+                    name="cleanSheetBonusDescription"
+                    rows={3}
+                    className={`${inputClass} h-auto py-2`}
+                    value={form.cleanSheetBonusDescription}
+                    disabled={!canManage || !form.cleanSheetBonusEnabled}
+                    onChange={onChange}
+                  />
+                </SettingsField>
+              </div>
+            </SettingsCard>
+          </>
         )
       default:
         return null

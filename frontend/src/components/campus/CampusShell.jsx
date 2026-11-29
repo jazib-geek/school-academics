@@ -336,7 +336,6 @@ export const CAMPUS_SHELL_NAV = [
       { label: 'Localities', to: '/campus/localities', permission: 'param_loc' },
       { label: 'Occupations', to: '/campus/settings/occupations', permission: 'param_occ' },
       { label: 'Degrees', to: '/campus/settings/degrees', permission: 'param_degree' },
-      { label: 'Allowances', to: '/campus/settings/allowances', permission: 'manage_payroll_allowances' },
     ],
   },
   {

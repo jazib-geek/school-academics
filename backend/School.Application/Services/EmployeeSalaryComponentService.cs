@@ -27,7 +27,9 @@ public class EmployeeSalaryComponentService : IEmployeeSalaryComponentService
         int employeeId,
         CancellationToken cancellationToken = default)
     {
-        var editable = SalaryComponentTypes.EditableTypes.ToArray();
+        var editable = SalaryComponentTypes.EditableTypes
+            .Append(SalaryComponentTypes.SandwichHolidayDeduction)
+            .ToArray();
         var rows = await _context.EmployeeSalaryComponents
             .AsNoTracking()
             .Where(x => x.EmpID == employeeId && x.ComponentType != null && editable.Contains(x.ComponentType))
@@ -110,17 +112,23 @@ public class EmployeeSalaryComponentService : IEmployeeSalaryComponentService
             throw new ArgumentException("Month must be between 1 and 12.");
         if (request.Year is < 2000 or > 2100)
             throw new ArgumentException("Year is out of range.");
-        if (!SalaryComponentTypes.IsAdjustmentManaged(request.ComponentType))
-            throw new ArgumentException("Component type is not allowed.");
         if (request.Amount < 0)
             throw new ArgumentException("Amount cannot be negative.");
 
-        var type = request.ComponentType.Trim();
+        var type = (request.ComponentType ?? string.Empty).Trim();
+        if (SalaryComponentTypes.IsSystemGenerated(type))
+            throw new ArgumentException("Sandwich deduction is calculated automatically and cannot be entered manually.");
+        if (!SalaryComponentTypes.IsAdjustmentManaged(type))
+            throw new ArgumentException("Component type is not allowed.");
         if (string.Equals(type, SalaryComponentTypes.BasicSalary, StringComparison.OrdinalIgnoreCase) &&
             !SalaryPeriodHelper.IsPastMonth(request.Month, request.Year))
         {
             throw new ArgumentException("Month basic salary can only be edited for past months.");
         }
+
+        var isMultiEntry = SalaryComponentTypes.IsMultiEntry(type);
+        if (isMultiEntry && string.IsNullOrWhiteSpace(request.Description))
+            throw new ArgumentException("Please enter a reason for this adjustment.");
 
         var employee = await _context.Employees
             .AsNoTracking()
@@ -129,13 +137,32 @@ public class EmployeeSalaryComponentService : IEmployeeSalaryComponentService
             .FirstOrDefaultAsync(cancellationToken)
             ?? throw new KeyNotFoundException("Employee was not found.");
 
-        var existing = await _context.EmployeeSalaryComponents
-            .FirstOrDefaultAsync(
-                c => c.EmpID == request.EmployeeId &&
-                     c.Month == request.Month &&
-                     c.Year == request.Year &&
-                     c.ComponentType == type,
-                cancellationToken);
+        EmployeeSalaryComponent? existing;
+        if (isMultiEntry)
+        {
+            existing = null;
+            if (request.Id is > 0)
+            {
+                existing = await _context.EmployeeSalaryComponents
+                    .FirstOrDefaultAsync(c => c.ID == request.Id.Value, cancellationToken)
+                    ?? throw new KeyNotFoundException("Salary adjustment was not found.");
+                if (existing.EmpID != request.EmployeeId ||
+                    !string.Equals(existing.ComponentType, type, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new ArgumentException("This entry does not match the selected employee or type.");
+                }
+            }
+        }
+        else
+        {
+            existing = await _context.EmployeeSalaryComponents
+                .FirstOrDefaultAsync(
+                    c => c.EmpID == request.EmployeeId &&
+                         c.Month == request.Month &&
+                         c.Year == request.Year &&
+                         c.ComponentType == type,
+                    cancellationToken);
+        }
 
         object? before = existing == null
             ? null
@@ -151,8 +178,16 @@ public class EmployeeSalaryComponentService : IEmployeeSalaryComponentService
             };
 
         var wasCreated = existing == null;
+        (int Month, int Year)? previousPeriod = null;
         if (existing != null)
         {
+            if (existing.Month != request.Month || existing.Year != request.Year)
+            {
+                previousPeriod = (existing.Month, existing.Year);
+                existing.Month = request.Month;
+                existing.Year = request.Year;
+            }
+
             existing.Amount = Math.Round(request.Amount, 2);
             existing.Description = string.IsNullOrWhiteSpace(request.Description)
                 ? null
@@ -206,6 +241,14 @@ public class EmployeeSalaryComponentService : IEmployeeSalaryComponentService
         await _context.SaveChangesAsync(cancellationToken);
 
         await RecalculateIfGeneratedAsync(request.EmployeeId, request.Month, request.Year, cancellationToken);
+        if (previousPeriod.HasValue)
+        {
+            await RecalculateIfGeneratedAsync(
+                request.EmployeeId,
+                previousPeriod.Value.Month,
+                previousPeriod.Value.Year,
+                cancellationToken);
+        }
 
         return Map(existing);
     }
@@ -216,6 +259,9 @@ public class EmployeeSalaryComponentService : IEmployeeSalaryComponentService
             .FirstOrDefaultAsync(x => x.ID == id, cancellationToken)
             ?? throw new KeyNotFoundException("Salary component was not found.");
 
+        if (SalaryComponentTypes.IsSystemGenerated(row.ComponentType))
+            throw new InvalidOperationException(
+                "Sandwich deduction is calculated automatically and cannot be deleted here.");
         if (!SalaryComponentTypes.IsEditable(row.ComponentType))
             throw new InvalidOperationException("This component cannot be deleted from salary adjustments.");
 

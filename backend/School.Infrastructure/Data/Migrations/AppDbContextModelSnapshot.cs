@@ -635,6 +635,9 @@ namespace School.Infrastructure.Data.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("ID"));
 
+                    b.Property<bool>("SandwichHolidayRuleEnabled")
+                        .HasColumnType("bit");
+
                     b.Property<decimal>("TeaAllowance")
                         .HasColumnType("decimal(18,2)");
 

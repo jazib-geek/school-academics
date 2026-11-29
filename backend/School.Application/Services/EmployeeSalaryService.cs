@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using School.Application.Common;
 using School.Application.DTOs;
@@ -93,11 +94,7 @@ public class EmployeeSalaryService : IEmployeeSalaryService
                 .FirstOrDefaultAsync(cancellationToken);
         }
 
-        var teaAllowance = await context.CampusPayrollSettings
-            .AsNoTracking()
-            .OrderBy(x => x.ID)
-            .Select(x => (decimal?)x.TeaAllowance)
-            .FirstOrDefaultAsync(cancellationToken) ?? 0m;
+        var payroll = await LoadPayrollSettingsAsync(context, cancellationToken);
         var cleanSheet = await LoadCleanSheetBonusSettingsAsync(context, cancellationToken);
 
         var monthStart = new DateTime(year, month, 1);
@@ -125,6 +122,13 @@ public class EmployeeSalaryService : IEmployeeSalaryService
             year,
             cancellationToken);
 
+        var conductByEmployee = await LoadTeacherConductCountsAsync(
+            context,
+            month,
+            year,
+            cancellationToken);
+        conductByEmployee.TryGetValue(employee.ID, out var conductCounts);
+
         await GenerateAndSaveForEmployeeAsync(
             context,
             employee.ID,
@@ -132,10 +136,11 @@ public class EmployeeSalaryService : IEmployeeSalaryService
             designationName,
             month,
             year,
-            teaAllowance,
+            payroll,
             resolvedSundays,
             empAttendance,
-            cleanSheet);
+            cleanSheet,
+            conductCounts.Negative > 0);
 
         return BuildDisplayRow(
             employee.ID,
@@ -146,7 +151,8 @@ public class EmployeeSalaryService : IEmployeeSalaryService
             resolvedSundays,
             empAttendance,
             await LoadComponentsAsync(context, employee.ID, month, year),
-            cleanSheet);
+            cleanSheet,
+            conductCounts);
     }
 
     public Task<EmployeeSalaryCalculationResultDto?> GetCalculationResultAsync(
@@ -183,11 +189,7 @@ public class EmployeeSalaryService : IEmployeeSalaryService
             .AsNoTracking()
             .ToDictionaryAsync(d => d.ID, d => d.DesignationName);
 
-        var teaAllowance = await context.CampusPayrollSettings
-            .AsNoTracking()
-            .OrderBy(x => x.ID)
-            .Select(x => (decimal?)x.TeaAllowance)
-            .FirstOrDefaultAsync() ?? 0m;
+        var payroll = await LoadPayrollSettingsAsync(context);
         var cleanSheet = await LoadCleanSheetBonusSettingsAsync(context);
 
         var monthStart = new DateTime(year, month, 1);
@@ -213,12 +215,14 @@ public class EmployeeSalaryService : IEmployeeSalaryService
 
         var total = Math.Max(employees.Count, 1);
         var rows = new List<EmployeeSalaryRowDto>(employees.Count);
+        var conductByEmployee = await LoadTeacherConductCountsAsync(context, month, year);
 
         for (var i = 0; i < employees.Count; i++)
         {
             var employee = employees[i];
             attendanceByEmployee.TryGetValue(employee.ID, out var empAttendance);
             empAttendance ??= [];
+            conductByEmployee.TryGetValue(employee.ID, out var conductCounts);
 
             string? designationName = null;
             if (employee.DesignationID.HasValue)
@@ -238,10 +242,11 @@ public class EmployeeSalaryService : IEmployeeSalaryService
                 designationName,
                 month,
                 year,
-                teaAllowance,
+                payroll,
                 sundaysToInclude,
                 empAttendance,
-                cleanSheet);
+                cleanSheet,
+                conductCounts.Negative > 0);
 
             var display = BuildDisplayRow(
                 employee.ID,
@@ -252,7 +257,8 @@ public class EmployeeSalaryService : IEmployeeSalaryService
                 sundaysToInclude,
                 empAttendance,
                 await LoadComponentsAsync(context, employee.ID, month, year),
-                cleanSheet);
+                cleanSheet,
+                conductCounts);
 
             rows.Add(display);
 
@@ -309,11 +315,13 @@ public class EmployeeSalaryService : IEmployeeSalaryService
         string? designationName,
         int month,
         int year,
-        decimal teaAllowance,
+        PayrollSettings payroll,
         int sundaysToInclude,
         IReadOnlyList<AttendanceSlice> attendance,
-        CleanSheetBonusSettings cleanSheet)
+        CleanSheetBonusSettings cleanSheet,
+        bool hasNegativeConduct)
     {
+        var teaAllowance = payroll.TeaAllowance;
         var daysInMonth = DateTime.DaysInMonth(year, month);
         var workingAndHolidaySalary = ComputeWorkingAndHolidaySalary(
             basicSalary,
@@ -372,10 +380,26 @@ public class EmployeeSalaryService : IEmployeeSalaryService
             }
         }
 
-        await ApplyCleanSheetBonusAsync(context, employeeId, month, year, attendance, cleanSheet);
+        await ApplyCleanSheetBonusAsync(
+            context,
+            employeeId,
+            month,
+            year,
+            attendance,
+            cleanSheet,
+            hasNegativeConduct);
+        await ApplySandwichHolidayAsync(
+            context,
+            employeeId,
+            month,
+            year,
+            basicSalary,
+            attendance,
+            payroll.SandwichHolidayRuleEnabled);
 
         var components = await LoadComponentsAsync(context, employeeId, month, year);
         decimal AmountOf(string type) => ComponentAmount(components, type);
+        decimal SumOf(string type) => ComponentSum(components, type);
 
         var loan = AmountOf(SalaryComponentTypes.Loan);
         var securityCharges = AmountOf(SalaryComponentTypes.SecurityCharges);
@@ -384,9 +408,13 @@ public class EmployeeSalaryService : IEmployeeSalaryService
         var bonus = AmountOf(SalaryComponentTypes.Bonus);
         var cleanSheetBonus = AmountOf(SalaryComponentTypes.CleanSheetBonus);
         var tea = AmountOf(SalaryComponentTypes.TeaAllowance);
+        var adjustmentAdd = SumOf(SalaryComponentTypes.AdjustmentAdd);
+        var adjustmentDeduct = SumOf(SalaryComponentTypes.AdjustmentDeduct);
+        var sandwichDeduction = SumOf(SalaryComponentTypes.SandwichHolidayDeduction);
 
         var netSalary = RoundMoney(
-            workingAndHolidaySalary + tea + bonus + cleanSheetBonus - loan - fine - advance - securityCharges);
+            workingAndHolidaySalary + tea + bonus + cleanSheetBonus + adjustmentAdd
+            - loan - fine - advance - securityCharges - adjustmentDeduct - sandwichDeduction);
 
         var existingSalary = await context.EmployeeSalaries
             .FirstOrDefaultAsync(x => x.EmpID == employeeId && x.Month == month && x.Year == year);
@@ -420,7 +448,8 @@ public class EmployeeSalaryService : IEmployeeSalaryService
         int sundaysToInclude,
         IReadOnlyList<AttendanceSlice> attendance,
         IReadOnlyList<EmployeeSalaryComponent> components,
-        CleanSheetBonusSettings cleanSheet)
+        CleanSheetBonusSettings cleanSheet,
+        TeacherConductMonthCounts conductCounts = default)
     {
         var daysInMonth = DateTime.DaysInMonth(year, month);
         var holidayDates = attendance
@@ -456,11 +485,34 @@ public class EmployeeSalaryService : IEmployeeSalaryService
         var bonus = RoundMoney(AmountOf(SalaryComponentTypes.Bonus));
         var cleanSheetBonus = RoundMoney(AmountOf(SalaryComponentTypes.CleanSheetBonus));
         var teaAllowance = RoundMoney(AmountOf(SalaryComponentTypes.TeaAllowance));
+        var adjustmentAdd = ComponentSum(components, SalaryComponentTypes.AdjustmentAdd);
+        var adjustmentDeduct = ComponentSum(components, SalaryComponentTypes.AdjustmentDeduct);
+        var sandwichDeduction = ComponentSum(components, SalaryComponentTypes.SandwichHolidayDeduction);
         var absentDeduction = RoundMoney(
             GetAbsentDeduction(basicSalary, presentDays, workingDaysInMonth, daysInMonth));
 
+        var adjustmentLines = components
+            .Where(c => SalaryComponentTypes.IsMultiEntry(c.ComponentType) && (c.Amount ?? 0m) > 0)
+            .OrderBy(c => string.Equals(
+                c.ComponentType,
+                SalaryComponentTypes.SandwichHolidayDeduction,
+                StringComparison.OrdinalIgnoreCase))
+            .ThenBy(c => c.ID)
+            .Select(c => new EmployeeSalaryAdjustmentLineDto
+            {
+                Type = c.ComponentType ?? string.Empty,
+                Amount = RoundMoney(c.Amount ?? 0m),
+                Description = c.Description,
+                IsDeduction = !string.Equals(
+                    c.ComponentType,
+                    SalaryComponentTypes.AdjustmentAdd,
+                    StringComparison.OrdinalIgnoreCase),
+            })
+            .ToList();
+
         var netSalary = RoundMoney(
-            workingDaysSalary + bonus + cleanSheetBonus + teaAllowance - loan - fine - advance - securityCharges);
+            workingDaysSalary + bonus + cleanSheetBonus + teaAllowance + adjustmentAdd
+            - loan - fine - advance - securityCharges - adjustmentDeduct - sandwichDeduction);
 
         return new EmployeeSalaryRowDto
         {
@@ -480,6 +532,12 @@ public class EmployeeSalaryService : IEmployeeSalaryService
             CleanSheetBonus = cleanSheetBonus,
             CleanSheetBonusName = cleanSheetBonus > 0 ? cleanSheet.Name : null,
             TeaAllowance = teaAllowance,
+            AdjustmentAdd = adjustmentAdd,
+            AdjustmentDeduct = adjustmentDeduct,
+            SandwichDeduction = sandwichDeduction,
+            Adjustments = adjustmentLines,
+            PositiveConductCount = conductCounts.Positive,
+            NegativeConductCount = conductCounts.Negative,
             NetSalary = netSalary,
         };
     }
@@ -533,10 +591,14 @@ public class EmployeeSalaryService : IEmployeeSalaryService
         int month,
         int year,
         IReadOnlyList<AttendanceSlice> attendance,
-        CleanSheetBonusSettings settings)
+        CleanSheetBonusSettings settings,
+        bool hasNegativeConduct)
     {
         var amount = RoundMoney(settings.Amount);
-        var eligible = settings.Enabled && amount > 0 && HasCleanSheet(month, year, attendance);
+        var eligible = settings.Enabled
+            && amount > 0
+            && !hasNegativeConduct
+            && HasCleanSheet(month, year, attendance);
         if (!eligible)
         {
             var existing = await context.EmployeeSalaryComponents
@@ -565,6 +627,105 @@ public class EmployeeSalaryService : IEmployeeSalaryService
             setDescription: true);
     }
 
+    private static async Task ApplySandwichHolidayAsync(
+        AppDbContext context,
+        int employeeId,
+        int month,
+        int year,
+        decimal basicSalary,
+        IReadOnlyList<AttendanceSlice> attendance,
+        bool enabled)
+    {
+        var existing = await context.EmployeeSalaryComponents
+            .Where(x =>
+                x.EmpID == employeeId &&
+                x.Month == month &&
+                x.Year == year &&
+                x.ComponentType == SalaryComponentTypes.SandwichHolidayDeduction)
+            .ToListAsync();
+        if (existing.Count > 0)
+            context.EmployeeSalaryComponents.RemoveRange(existing);
+
+        var hasPresent = attendance.Any(x => x.Status == "P");
+        if (enabled && basicSalary > 0 && hasPresent)
+        {
+            var perDay = RoundMoney(basicSalary / DateTime.DaysInMonth(year, month));
+            foreach (var date in FindSandwichedDates(month, year, attendance))
+            {
+                context.EmployeeSalaryComponents.Add(new EmployeeSalaryComponent
+                {
+                    EmpID = employeeId,
+                    Month = month,
+                    Year = year,
+                    ComponentType = SalaryComponentTypes.SandwichHolidayDeduction,
+                    Amount = perDay,
+                    Description = $"Sandwich deduction - {date.ToString("dd MMM yyyy", CultureInfo.InvariantCulture)}",
+                });
+            }
+        }
+
+        await context.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// Off days (Sundays and H dates) adjacent to an absence on either side (Saturday alone
+    /// before Sunday is enough; Monday alone after a holiday is enough). Neighbour days must
+    /// already be before Pakistan today to count as absent.
+    /// </summary>
+    private static List<DateTime> FindSandwichedDates(
+        int month,
+        int year,
+        IReadOnlyList<AttendanceSlice> attendance)
+    {
+        var monthStart = new DateTime(year, month, 1);
+        var monthLast = new DateTime(year, month, DateTime.DaysInMonth(year, month));
+        var today = PakistanTime.TodayStart;
+
+        var holidays = attendance
+            .Where(x => x.Status == "H" && x.Date.HasValue)
+            .Select(x => x.Date!.Value.Date)
+            .ToHashSet();
+        var present = attendance
+            .Where(x => x.Status == "P" && x.Date.HasValue)
+            .Select(x => x.Date!.Value.Date)
+            .ToHashSet();
+
+        bool IsOff(DateTime d) => d.DayOfWeek == DayOfWeek.Sunday || holidays.Contains(d);
+        // Only days before Pakistan today can be absent; today/future blanks are not absences yet.
+        bool IsAbsent(DateTime d) =>
+            d < today && !IsOff(d) && !present.Contains(d);
+
+        var result = new List<DateTime>();
+        var day = monthStart;
+        while (day <= monthLast)
+        {
+            if (!IsOff(day))
+            {
+                day = day.AddDays(1);
+                continue;
+            }
+
+            var blockStart = day;
+            while (day <= monthLast && IsOff(day))
+                day = day.AddDays(1);
+            var blockEnd = day.AddDays(-1);
+
+            var before = blockStart.AddDays(-1);
+            var after = blockEnd.AddDays(1);
+
+            // Either side is enough; neighbour must be in-month and already past.
+            var beforeCounts = before >= monthStart && before < today && IsAbsent(before);
+            var afterCounts = after <= monthLast && after < today && IsAbsent(after);
+            if (!beforeCounts && !afterCounts)
+                continue;
+
+            for (var d = blockStart; d <= blockEnd; d = d.AddDays(1))
+                result.Add(d);
+        }
+
+        return result;
+    }
+
     private static bool HasCleanSheet(int month, int year, IReadOnlyList<AttendanceSlice> attendance)
     {
         if (attendance.Sum(x => x.LateComings ?? 0) != 0)
@@ -584,6 +745,40 @@ public class EmployeeSalaryService : IEmployeeSalaryService
             .Count(date => date.DayOfWeek != DayOfWeek.Sunday && !holidayDates.Contains(date));
 
         return workingDaysInMonth - presentDays <= 0;
+    }
+
+    private readonly record struct TeacherConductMonthCounts(int Positive, int Negative);
+
+    /// <summary>
+    /// Per employee: positive-only notes vs notes that include any negative tag
+    /// (<c>IsGood = false</c>) in the salary month.
+    /// </summary>
+    private static async Task<Dictionary<int, TeacherConductMonthCounts>> LoadTeacherConductCountsAsync(
+        AppDbContext context,
+        int month,
+        int year,
+        CancellationToken cancellationToken = default)
+    {
+        var start = new DateOnly(year, month, 1);
+        var end = start.AddMonths(1);
+        var notes = await context.TeacherConductNotes
+            .AsNoTracking()
+            .Where(n => n.NoteDate >= start && n.NoteDate < end)
+            .Select(n => new
+            {
+                n.SubjectEmployeeId,
+                HasNegative = n.NoteTags.Any(nt => !nt.Tag.IsGood),
+                HasPositive = n.NoteTags.Any(nt => nt.Tag.IsGood),
+            })
+            .ToListAsync(cancellationToken);
+
+        return notes
+            .GroupBy(n => n.SubjectEmployeeId)
+            .ToDictionary(
+                g => g.Key,
+                g => new TeacherConductMonthCounts(
+                    g.Count(x => x.HasPositive && !x.HasNegative),
+                    g.Count(x => x.HasNegative)));
     }
 
     private static string BuildCleanSheetDescription(CleanSheetBonusSettings settings)
@@ -640,6 +835,26 @@ public class EmployeeSalaryService : IEmployeeSalaryService
                 .OrderByDescending(c => c.ID)
                 .Select(c => c.Amount ?? 0m)
                 .FirstOrDefault());
+
+    private static decimal ComponentSum(
+        IReadOnlyList<EmployeeSalaryComponent> components,
+        string componentType) =>
+        RoundMoney(
+            components
+                .Where(c => string.Equals(c.ComponentType, componentType, StringComparison.OrdinalIgnoreCase))
+                .Sum(c => c.Amount ?? 0m));
+
+    private static async Task<PayrollSettings> LoadPayrollSettingsAsync(
+        AppDbContext context,
+        CancellationToken cancellationToken = default)
+    {
+        var row = await context.CampusPayrollSettings
+            .AsNoTracking()
+            .OrderBy(x => x.ID)
+            .Select(x => new PayrollSettings(x.TeaAllowance, x.SandwichHolidayRuleEnabled))
+            .FirstOrDefaultAsync(cancellationToken);
+        return row ?? new PayrollSettings(0m, true);
+    }
 
     private static decimal RoundMoney(decimal value) =>
         Math.Round(value, 0, MidpointRounding.AwayFromZero);
@@ -774,6 +989,8 @@ public class EmployeeSalaryService : IEmployeeSalaryService
         int? LateComings,
         decimal? LateDeduction,
         decimal? TodaySalary);
+
+    private sealed record PayrollSettings(decimal TeaAllowance, bool SandwichHolidayRuleEnabled);
 
     private sealed record CleanSheetBonusSettings(
         bool Enabled,
