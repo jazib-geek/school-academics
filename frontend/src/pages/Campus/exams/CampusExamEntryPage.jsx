@@ -54,10 +54,11 @@ function parseMarkInput(value) {
   return Number(clean)
 }
 
-function formatAttendance(value) {
-  const digits = String(value || '').replace(/\D/g, '').slice(0, 4)
-  if (digits.length <= 2) return digits
-  return `${digits.slice(0, 2)}/${digits.slice(2)}`
+function formatAttendance(value, digitsBeforeSlash = 2) {
+  const before = Math.min(4, Math.max(1, Number(digitsBeforeSlash) || 2))
+  const digits = String(value || '').replace(/\D/g, '').slice(0, before * 2)
+  if (digits.length <= before) return digits
+  return `${digits.slice(0, before)}/${digits.slice(before)}`
 }
 
 function subjectReady(subject) {
@@ -368,8 +369,14 @@ export default function CampusExamEntryPage() {
     markStempAsGrade: true,
   })
   const [resultStudent, setResultStudent] = useState(null)
+  const [attendanceDigitsBeforeSlash, setAttendanceDigitsBeforeSlash] = useState(2)
   const inputRefs = useRef({})
   const autoLoadFromParamsRef = useRef(false)
+  const attendanceDigitCount = Math.min(4, Math.max(1, Number(attendanceDigitsBeforeSlash) || 2))
+  const attendanceExample =
+    attendanceDigitCount === 2
+      ? '09/22'
+      : `${'0'.repeat(attendanceDigitCount)}/${'0'.repeat(attendanceDigitCount)}`
 
   useEffect(() => {
     let cancelled = false
@@ -607,8 +614,9 @@ export default function CampusExamEntryPage() {
       toast.error("You don't have access to change exam marks.")
       return
     }
-    if (!/^\d{2}\/\d{2}$/.test(value)) {
-      toast.error('Attendance must look like 09/22.')
+    const attendancePattern = new RegExp(`^\\d{${attendanceDigitCount}}\\/\\d{${attendanceDigitCount}}$`)
+    if (!attendancePattern.test(value)) {
+      toast.error(`Attendance must look like ${attendanceExample}.`)
       return
     }
 
@@ -802,6 +810,22 @@ export default function CampusExamEntryPage() {
                   styles={selectStyles}
                   menuPortalTarget={document.body}
                   menuPosition="fixed"
+                />
+              </label>
+              <label className="md:col-span-2">
+                <span className="mb-1 block text-sm font-medium text-slate-700">Att. digits before /</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={4}
+                  value={attendanceDigitCount}
+                  onChange={(event) => {
+                    const next = Number(event.target.value)
+                    if (!Number.isFinite(next)) return
+                    setAttendanceDigitsBeforeSlash(Math.min(4, Math.max(1, next)))
+                  }}
+                  className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm font-semibold outline-none focus:border-[var(--campus-primary)] focus:ring-2 focus:ring-[#405189]/15"
+                  title="How many digits to type before the slash is inserted"
                 />
               </label>
               <button
@@ -1040,7 +1064,7 @@ export default function CampusExamEntryPage() {
                         onFocus={selectInputText}
                         onChange={(event) => {
                           if (!canChangeExamMarks) return
-                          event.target.value = formatAttendance(event.target.value)
+                          event.target.value = formatAttendance(event.target.value, attendanceDigitCount)
                         }}
                         onKeyDown={(event) => {
                           if (event.key === 'Enter') {
@@ -1048,7 +1072,7 @@ export default function CampusExamEntryPage() {
                             saveAttendance(studentIndex, student, event.currentTarget.value)
                           }
                         }}
-                        placeholder="09/22"
+                        placeholder={attendanceExample}
                         className={`h-7 w-full rounded-md border border-slate-300 px-1.5 outline-none transition focus:border-[var(--campus-primary)] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:opacity-70 ${feedbackClass(`attendance-${student.regId}`)}`}
                       />
                     </td>
