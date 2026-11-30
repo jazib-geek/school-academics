@@ -1385,6 +1385,283 @@ public class ExamService : IExamService
         };
     }
 
+    public async Task<StudentExamAnalysisDto?> GetStudentExamAnalysisAsync(
+        int sectionId,
+        int studentId,
+        IReadOnlyList<int> examTypeIds,
+        ExamAggregationOptions? options = null)
+    {
+        options ??= ExamAggregationOptions.Default;
+
+        var examTypes = await ResolveSelectedExamTypesAsync(examTypeIds);
+        if (examTypes.Count == 0)
+            return null;
+
+        var section = await _context.Sections
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x => x.ID == sectionId);
+
+        if (section == null)
+            return null;
+
+        var student = await _context.Students
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x =>
+                x.Reg_Id == studentId &&
+                x.ClassCompositeID == sectionId &&
+                x.IsActive == true);
+
+        if (student == null)
+            return null;
+
+        var specialSubjects = await GetSpecialSubjectIdsAsync();
+        var selectedExamTypeIds = examTypes.Select(x => x.Id).ToList();
+
+        var classExams = await _context.Exams
+            .AsNoTracking()
+            .Include(x => x.Subject)
+            .Where(x =>
+                x.ClassID == sectionId &&
+                x.ExamTypeID != null &&
+                selectedExamTypeIds.Contains(x.ExamTypeID.Value))
+            .ToListAsync();
+
+        classExams = await WhereStudentStillInExamClassAsync(classExams);
+
+        var classSubjects = await _context.SubjectClasswises
+            .AsNoTracking()
+            .Include(x => x.Subject)
+            .Where(x => x.ClassID == sectionId && x.SubjectID != null)
+            .OrderBy(x => x.ID)
+            .ToListAsync();
+
+        var classOrderIndex = new Dictionary<int, int>();
+        var subjectNameById = new Dictionary<int, string>();
+        var subjectShortNameById = new Dictionary<int, string>();
+        foreach (var row in classSubjects)
+        {
+            var subjectId = row.SubjectID!.Value;
+            if (!classOrderIndex.ContainsKey(subjectId))
+                classOrderIndex[subjectId] = classOrderIndex.Count;
+            var name = row.Subject?.SubjectName ?? row.Subject?.ShortName ?? "Subject";
+            subjectNameById[subjectId] = name;
+            subjectShortNameById[subjectId] = string.IsNullOrWhiteSpace(row.Subject?.ShortName)
+                ? name
+                : row.Subject!.ShortName!;
+        }
+
+        foreach (var exam in classExams)
+        {
+            if (exam.SubjectID is not int subjectId || subjectNameById.ContainsKey(subjectId))
+                continue;
+            var name = exam.Subject?.SubjectName ?? exam.Subject?.ShortName ?? "Subject";
+            subjectNameById[subjectId] = name;
+            subjectShortNameById[subjectId] = string.IsNullOrWhiteSpace(exam.Subject?.ShortName)
+                ? name
+                : exam.Subject!.ShortName!;
+        }
+
+        var configuredTotals = classExams
+            .Where(x => x.ExamTypeID.HasValue && x.SubjectID.HasValue)
+            .GroupBy(x => (ExamTypeId: x.ExamTypeID!.Value, SubjectId: x.SubjectID!.Value))
+            .ToDictionary(g => g.Key, g => GetConfiguredMarks(g.Select(x => x.TotalMarks)));
+
+        var examLookup = classExams
+            .Where(x => x.StudentID.HasValue && x.ExamTypeID.HasValue && x.SubjectID.HasValue)
+            .GroupBy(x => (x.StudentID!.Value, x.ExamTypeID!.Value, x.SubjectID!.Value))
+            .ToDictionary(g => g.Key, g => g.First());
+
+        var subjectIds = classExams
+            .Where(x => x.StudentID == studentId && x.SubjectID.HasValue)
+            .Select(x => x.SubjectID!.Value)
+            .Distinct()
+            .OrderBy(id => classOrderIndex.TryGetValue(id, out var index) ? index : int.MaxValue)
+            .ThenBy(id => subjectNameById.GetValueOrDefault(id, string.Empty), StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (subjectIds.Count == 0)
+        {
+            subjectIds = classOrderIndex.Keys
+                .OrderBy(id => classOrderIndex[id])
+                .ToList();
+        }
+
+        var examTypeColumns = examTypes
+            .Select(x => new ExamAnalysisExamTypeColumnDto
+            {
+                ExamTypeId = x.Id,
+                ExamTypeName = x.Name
+            })
+            .ToList();
+
+        var subjects = subjectIds.Select(subjectId =>
+        {
+            var usesGrade = IsGradingSubject(subjectId, specialSubjects, options);
+            var cells = examTypes.Select(examType =>
+            {
+                examLookup.TryGetValue((studentId, examType.Id, subjectId), out var examRow);
+                configuredTotals.TryGetValue((examType.Id, subjectId), out var configuredTotal);
+                return BuildAnalysisCell(examRow, examType.Id, subjectId, configuredTotal, usesGrade);
+            }).ToList();
+
+            return new StudentExamAnalysisSubjectRowDto
+            {
+                SubjectId = subjectId,
+                SubjectName = subjectNameById.GetValueOrDefault(subjectId, "Subject"),
+                ShortName = subjectShortNameById.GetValueOrDefault(subjectId, "Sub"),
+                UsesGradeDisplay = usesGrade,
+                Cells = cells
+            };
+        }).ToList();
+
+        var summaries = examTypes.Select(examType =>
+        {
+            var studentExams = classExams
+                .Where(x => x.StudentID == studentId && x.ExamTypeID == examType.Id)
+                .ToList();
+
+            var countedSubjectIds = studentExams
+                .Where(x => x.SubjectID.HasValue && !ShouldExcludeFromTotals(x.SubjectID, specialSubjects, options))
+                .Select(x => x.SubjectID!.Value)
+                .Distinct()
+                .ToList();
+
+            var totalMarks = countedSubjectIds.Sum(id =>
+                configuredTotals.GetValueOrDefault((examType.Id, id)));
+            var totalObtained = studentExams
+                .Where(x =>
+                    !ShouldExcludeFromTotals(x.SubjectID, specialSubjects, options) &&
+                    x.ObtainedMarks > 0)
+                .Sum(x => x.ObtainedMarks ?? 0);
+            var percentage = CalculatePercentage(totalObtained, totalMarks);
+            var hasResult = totalMarks > 0;
+
+            return new ExamAnalysisExamSummaryDto
+            {
+                ExamTypeId = examType.Id,
+                TotalObtained = totalObtained,
+                TotalMarks = totalMarks,
+                Percentage = percentage,
+                Grade = hasResult ? GetGrade(percentage) : "-",
+                HasResult = hasResult
+            };
+        }).ToList();
+
+        return new StudentExamAnalysisDto
+        {
+            SectionId = sectionId,
+            ClassName = section.ClassName,
+            StudentId = studentId,
+            StudentName = student.FullName,
+            ExamTypes = examTypeColumns,
+            Subjects = subjects,
+            ExamSummaries = summaries
+        };
+    }
+
+    public async Task<SubjectExamAnalysisDto?> GetSubjectExamAnalysisAsync(
+        int sectionId,
+        int subjectId,
+        IReadOnlyList<int> examTypeIds,
+        ExamAggregationOptions? options = null)
+    {
+        options ??= ExamAggregationOptions.Default;
+
+        var examTypes = await ResolveSelectedExamTypesAsync(examTypeIds);
+        if (examTypes.Count == 0)
+            return null;
+
+        var section = await _context.Sections
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x => x.ID == sectionId);
+
+        if (section == null)
+            return null;
+
+        var specialSubjects = await GetSpecialSubjectIdsAsync();
+        var usesGrade = IsGradingSubject(subjectId, specialSubjects, options);
+        var selectedExamTypeIds = examTypes.Select(x => x.Id).ToList();
+
+        var subjectMeta = await _context.SubjectMasters
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x => x.ID == subjectId);
+
+        var subjectName = subjectMeta?.SubjectName ?? subjectMeta?.ShortName ?? "Subject";
+        var shortName = string.IsNullOrWhiteSpace(subjectMeta?.ShortName)
+            ? subjectName
+            : subjectMeta!.ShortName!;
+
+        var students = await _context.Students
+            .AsNoTracking()
+            .Where(x => x.ClassCompositeID == sectionId && x.IsActive == true)
+            .OrderBy(x => x.Reg_Id)
+            .ToListAsync();
+
+        if (students.Count == 0)
+            return null;
+
+        var classExams = await _context.Exams
+            .AsNoTracking()
+            .Include(x => x.Subject)
+            .Where(x =>
+                x.ClassID == sectionId &&
+                x.SubjectID == subjectId &&
+                x.ExamTypeID != null &&
+                selectedExamTypeIds.Contains(x.ExamTypeID.Value))
+            .ToListAsync();
+
+        classExams = await WhereStudentStillInExamClassAsync(classExams);
+
+        var configuredTotals = classExams
+            .Where(x => x.ExamTypeID.HasValue)
+            .GroupBy(x => x.ExamTypeID!.Value)
+            .ToDictionary(g => g.Key, g => GetConfiguredMarks(g.Select(x => x.TotalMarks)));
+
+        var examLookup = classExams
+            .Where(x => x.StudentID.HasValue && x.ExamTypeID.HasValue)
+            .GroupBy(x => (x.StudentID!.Value, x.ExamTypeID!.Value))
+            .ToDictionary(g => g.Key, g => g.First());
+
+        var examTypeColumns = examTypes
+            .Select(x => new ExamAnalysisExamTypeColumnDto
+            {
+                ExamTypeId = x.Id,
+                ExamTypeName = x.Name
+            })
+            .ToList();
+
+        var studentRows = students.Select((student, index) =>
+        {
+            var cells = examTypes.Select(examType =>
+            {
+                examLookup.TryGetValue((student.Reg_Id, examType.Id), out var examRow);
+                configuredTotals.TryGetValue(examType.Id, out var configuredTotal);
+                return BuildAnalysisCell(examRow, examType.Id, subjectId, configuredTotal, usesGrade);
+            }).ToList();
+
+            return new SubjectExamAnalysisStudentRowDto
+            {
+                Serial = index + 1,
+                RegId = student.Reg_Id,
+                StudentName = student.FullName,
+                Cells = cells
+            };
+        }).ToList();
+
+        return new SubjectExamAnalysisDto
+        {
+            SectionId = sectionId,
+            ClassName = section.ClassName,
+            SubjectId = subjectId,
+            SubjectName = subjectName,
+            ShortName = shortName,
+            UsesGradeDisplay = usesGrade,
+            Strength = students.Count,
+            ExamTypes = examTypeColumns,
+            Students = studentRows
+        };
+    }
+
     public async Task<ExamTeacherAnalysisDto?> GetTeacherExamAnalysisAsync(
         int sectionId,
         int employeeId,
@@ -2009,6 +2286,45 @@ public class ExamService : IExamService
             ObtainedMarks = obtained,
             UsesGradeDisplay = usesGradeDisplay,
             DisplayValue = FormatMarkSheetCellValue(obtained, usesGradeDisplay, totalMarks)
+        };
+    }
+
+    private async Task<List<ExamTypeListItemDto>> ResolveSelectedExamTypesAsync(IReadOnlyList<int> examTypeIds)
+    {
+        if (examTypeIds is not { Count: > 0 })
+            return [];
+
+        var requested = examTypeIds.Where(id => id > 0).Distinct().ToHashSet();
+        if (requested.Count == 0)
+            return [];
+
+        var allActive = await GetExamTypesAsync();
+        return allActive.Where(x => requested.Contains(x.Id)).ToList();
+    }
+
+    private static ExamAnalysisCellDto BuildAnalysisCell(
+        Infrastructure.Entities.Exam? examRow,
+        int examTypeId,
+        int subjectId,
+        int configuredTotal,
+        bool usesGradeDisplay)
+    {
+        var totalMarks = examRow == null
+            ? 0
+            : configuredTotal > 0 ? configuredTotal : examRow.TotalMarks ?? 0;
+        var obtained = examRow?.ObtainedMarks;
+        var hasMarks = examRow != null && (totalMarks > 0 || obtained == -1 || obtained.HasValue);
+
+        return new ExamAnalysisCellDto
+        {
+            ExamTypeId = examTypeId,
+            ObtainedMarks = obtained,
+            TotalMarks = totalMarks,
+            UsesGradeDisplay = usesGradeDisplay,
+            HasMarks = hasMarks,
+            DisplayValue = hasMarks
+                ? FormatMarkSheetCellValue(obtained, usesGradeDisplay, totalMarks > 0 ? totalMarks : null)
+                : "—"
         };
     }
 

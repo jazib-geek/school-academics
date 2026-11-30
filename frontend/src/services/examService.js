@@ -141,6 +141,44 @@ export const getExamMarkSheet = async ({
   return response?.data
 }
 
+export const getStudentExamAnalysis = async ({
+  sectionId,
+  studentId,
+  examTypeIds = [],
+  includeDrawing = false,
+  includeStemp = false,
+} = {}) => {
+  const response = await api.get('/api/exam/student-exam-analysis', {
+    params: {
+      sectionId,
+      studentId,
+      examTypeIds: (examTypeIds || []).join(','),
+      includeDrawing,
+      includeStemp,
+    },
+  })
+  return response?.data
+}
+
+export const getSubjectExamAnalysis = async ({
+  sectionId,
+  subjectId,
+  examTypeIds = [],
+  includeDrawing = false,
+  includeStemp = false,
+} = {}) => {
+  const response = await api.get('/api/exam/subject-exam-analysis', {
+    params: {
+      sectionId,
+      subjectId,
+      examTypeIds: (examTypeIds || []).join(','),
+      includeDrawing,
+      includeStemp,
+    },
+  })
+  return response?.data
+}
+
 export const getTeacherExamAnalysis = async ({
   sectionId,
   employeeId,

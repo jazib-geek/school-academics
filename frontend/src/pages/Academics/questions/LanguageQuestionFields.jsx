@@ -297,7 +297,7 @@ export default function LanguageQuestionFields({ kind, body, onChange, disabled,
       <textarea
         value={value.note || ''}
         onChange={(event) => setPath('note', event.target.value)}
-        placeholder="Optional note for this writing task"
+        placeholder="Optional note for this translation"
         className={`${fieldClass} min-h-20`}
         {...bind('note')}
       />

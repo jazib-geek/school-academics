@@ -68,6 +68,7 @@ import CampusDailyDiaryPage from './pages/Campus/daily-diary/CampusDailyDiaryPag
 import CampusDailyDiaryListPage from './pages/Campus/daily-diary/CampusDailyDiaryListPage.jsx'
 import CampusStudentResultPage from './pages/Campus/exams/CampusStudentResultPage.jsx'
 import CampusExamMarkSheetPage from './pages/Campus/exams/CampusExamMarkSheetPage.jsx'
+import CampusExamAnalysisPage from './pages/Campus/exams/CampusExamAnalysisPage.jsx'
 import CampusExamEntryPage from './pages/Campus/exams/CampusExamEntryPage.jsx'
 import CampusExamTypesPage from './pages/Campus/exams/CampusExamTypesPage.jsx'
 import CampusSubjectComponentEntryPage from './pages/Campus/exams/CampusSubjectComponentEntryPage.jsx'
@@ -1029,6 +1030,22 @@ function App() {
             <CampusExamMarkSheetPage />
           </ProtectedRoute>
         }
+      />
+      <Route
+        path="/campus/exams/exam-analysis"
+        element={
+          <ProtectedRoute>
+            <CampusExamAnalysisPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/campus/exams/student-exam-analysis"
+        element={<Navigate to="/campus/exams/exam-analysis" replace />}
+      />
+      <Route
+        path="/campus/exams/subject-exam-analysis"
+        element={<Navigate to="/campus/exams/exam-analysis" replace />}
       />
       <Route
         path="/campus/exams/result"

@@ -79,7 +79,7 @@ public static class QuestionStructureCatalog
         [KindClassifyLine] = "Tell whether the underlined noun is countable or uncountable.",
         [KindSentencePair] = "Change the voice of the following.",
         [KindPassageSet] = "Read the paragraph and answer the questions.",
-        [KindPrompt] = "Write on the following topic.",
+        [KindPrompt] = "Translate the following sentences to English",
         [KindVerseSet] = "درج ذیل اشعار کی تشریح کیجیے۔"
     };
 
@@ -141,10 +141,12 @@ public static class QuestionStructureCatalog
                 }
 
                 var text = property.Value.GetString()?.Trim();
-                if (!string.IsNullOrEmpty(text))
+                if (string.IsNullOrEmpty(text) || IsSupersededHeading(property.Name, text))
                 {
-                    merged[property.Name] = text;
+                    continue;
                 }
+
+                merged[property.Name] = text;
             }
         }
         catch (JsonException)
@@ -153,6 +155,12 @@ public static class QuestionStructureCatalog
         }
 
         return merged;
+    }
+
+    private static bool IsSupersededHeading(string kind, string text)
+    {
+        return string.Equals(kind, KindPrompt, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(text, "Write on the following topic.", StringComparison.Ordinal);
     }
 
     public static string SaveHeadings(string? profile, IDictionary<string, string>? incoming)

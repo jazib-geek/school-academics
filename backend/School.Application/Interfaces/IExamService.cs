@@ -108,6 +108,18 @@ public interface IExamService
         ExamAggregationOptions? options = null,
         string sortBy = "position");
 
+    Task<StudentExamAnalysisDto?> GetStudentExamAnalysisAsync(
+        int sectionId,
+        int studentId,
+        IReadOnlyList<int> examTypeIds,
+        ExamAggregationOptions? options = null);
+
+    Task<SubjectExamAnalysisDto?> GetSubjectExamAnalysisAsync(
+        int sectionId,
+        int subjectId,
+        IReadOnlyList<int> examTypeIds,
+        ExamAggregationOptions? options = null);
+
     Task<ExamTeacherAnalysisDto?> GetTeacherExamAnalysisAsync(
         int sectionId,
         int employeeId,

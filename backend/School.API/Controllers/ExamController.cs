@@ -327,6 +327,58 @@ public class ExamController : ControllerBase
         return Ok(sheet);
     }
 
+    [HttpGet("student-exam-analysis")]
+    public async Task<IActionResult> GetStudentExamAnalysis(
+        [FromQuery] int sectionId,
+        [FromQuery] int studentId,
+        [FromQuery] string? examTypeIds = null,
+        [FromQuery] bool includeDrawing = false,
+        [FromQuery] bool includeStemp = false)
+    {
+        var ids = ParseExamTypeIds(examTypeIds);
+        if (ids.Count == 0)
+            return BadRequest(new { message = "Select at least one exam type." });
+
+        var options = new ExamAggregationOptions
+        {
+            IncludeDrawingInTotals = includeDrawing,
+            IncludeStempInTotals = includeStemp
+        };
+
+        var sheet = await _examService.GetStudentExamAnalysisAsync(sectionId, studentId, ids, options);
+
+        if (sheet == null)
+            return NotFound(new { message = "No exam analysis found for this student and exam types." });
+
+        return Ok(sheet);
+    }
+
+    [HttpGet("subject-exam-analysis")]
+    public async Task<IActionResult> GetSubjectExamAnalysis(
+        [FromQuery] int sectionId,
+        [FromQuery] int subjectId,
+        [FromQuery] string? examTypeIds = null,
+        [FromQuery] bool includeDrawing = false,
+        [FromQuery] bool includeStemp = false)
+    {
+        var ids = ParseExamTypeIds(examTypeIds);
+        if (ids.Count == 0)
+            return BadRequest(new { message = "Select at least one exam type." });
+
+        var options = new ExamAggregationOptions
+        {
+            IncludeDrawingInTotals = includeDrawing,
+            IncludeStempInTotals = includeStemp
+        };
+
+        var sheet = await _examService.GetSubjectExamAnalysisAsync(sectionId, subjectId, ids, options);
+
+        if (sheet == null)
+            return NotFound(new { message = "No exam analysis found for this subject and exam types." });
+
+        return Ok(sheet);
+    }
+
     [HttpGet("teacher-analysis")]
     [AuthorizeCampusOrCoordinator]
     public async Task<IActionResult> GetTeacherExamAnalysis(
@@ -426,5 +478,18 @@ public class ExamController : ControllerBase
         {
             return Conflict(ApiResponse<object>.FailureResponse(ex.Message));
         }
+    }
+
+    private static List<int> ParseExamTypeIds(string? examTypeIds)
+    {
+        if (string.IsNullOrWhiteSpace(examTypeIds))
+            return [];
+
+        return examTypeIds
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(part => int.TryParse(part, out var id) ? id : 0)
+            .Where(id => id > 0)
+            .Distinct()
+            .ToList();
     }
 }

@@ -95,8 +95,8 @@ export const LANGUAGE_STRUCTURES = Object.freeze([
   },
   {
     id: 'prompt',
-    label: 'Writing task',
-    defaultHeading: 'Write on the following topic.',
+    label: 'Translation',
+    defaultHeading: 'Translate the following sentences to English',
     profiles: ['english', 'urdu'],
     coarseType: 'laq',
     empty: () => ({ note: '' }),
@@ -144,9 +144,15 @@ const URDU_HEADING_DEFAULTS = Object.freeze({
   prompt: 'درج ذیل عنوان پر تحریر لکھیں۔',
 })
 
+const SUPERSEDED_HEADINGS = Object.freeze({
+  prompt: Object.freeze(['Write on the following topic.']),
+})
+
 export function headingForKind(kind, savedMap, profile) {
   const saved = savedMap?.[kind]
-  if (typeof saved === 'string' && saved.trim()) return saved.trim()
+  const trimmed = typeof saved === 'string' ? saved.trim() : ''
+  const superseded = SUPERSEDED_HEADINGS[kind]
+  if (trimmed && !(superseded && superseded.includes(trimmed))) return trimmed
   if (profile === CATALOG_PROFILE.URDU && URDU_HEADING_DEFAULTS[kind]) return URDU_HEADING_DEFAULTS[kind]
   return findStructure(kind)?.defaultHeading || ''
 }
@@ -287,7 +293,7 @@ export function summarizeBody(kind, body) {
     case 'verse-set':
       return `${count(value.lines)} lines · ${count(value.questions)} questions`
     case 'prompt':
-      return 'Writing task'
+      return 'Translation'
     default:
       return ''
   }
