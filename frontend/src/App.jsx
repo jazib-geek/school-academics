@@ -71,6 +71,7 @@ import CampusExamMarkSheetPage from './pages/Campus/exams/CampusExamMarkSheetPag
 import CampusExamAnalysisPage from './pages/Campus/exams/CampusExamAnalysisPage.jsx'
 import CampusExamEntryPage from './pages/Campus/exams/CampusExamEntryPage.jsx'
 import CampusExamTypesPage from './pages/Campus/exams/CampusExamTypesPage.jsx'
+import CampusSubjectsByClassPage from './pages/Campus/exams/CampusSubjectsByClassPage.jsx'
 import CampusSubjectComponentEntryPage from './pages/Campus/exams/CampusSubjectComponentEntryPage.jsx'
 import CampusTeacherExamAnalysisPage from './pages/Campus/exams/CampusTeacherExamAnalysisPage.jsx'
 import CampusTeacherPerformanceGridPage from './pages/Campus/exams/CampusTeacherPerformanceGridPage.jsx'
@@ -1004,6 +1005,14 @@ function App() {
         element={
           <ProtectedRoute>
             <CampusExamTypesPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/campus/exams/subjects-by-class"
+        element={
+          <ProtectedRoute>
+            <CampusSubjectsByClassPage />
           </ProtectedRoute>
         }
       />

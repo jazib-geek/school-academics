@@ -6209,6 +6209,15 @@ namespace School.Infrastructure.Data.Migrations
                             ModuleHead = "Student",
                             Name = "View Discipline",
                             SortOrder = 1520
+                        },
+                        new
+                        {
+                            Id = 153,
+                            Code = "generate_fee_custom_amount",
+                            IsActive = true,
+                            ModuleHead = "Fee",
+                            Name = "Generate Fee Custom Amount",
+                            SortOrder = 1530
                         });
                 });
 

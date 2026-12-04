@@ -218,6 +218,7 @@ export const CAMPUS_SHELL_NAV = [
       { label: 'Exam Mark Sheet', to: '/campus/exams/mark-sheet', permission: 'rpt_exam' },
       { label: 'Exam Analysis', to: '/campus/exams/exam-analysis', permission: 'rpt_exam' },
       { label: 'Exam Types', to: '/campus/exams/types', permission: 'exam_type' },
+      { label: 'Subjects by Class', to: '/campus/exams/subjects-by-class', permission: 'subject_classwise' },
     ],
   },
   {

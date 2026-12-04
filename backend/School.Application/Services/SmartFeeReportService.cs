@@ -106,6 +106,7 @@ public class SmartFeeReportService : ISmartFeeReportService
             "dues-above-threshold" => await DuesAboveThresholdAsync(catalog, parameters),
             "collection-by-date" => await CollectionByDateAsync(catalog, parameters),
             "collection-by-interval" => await CollectionByIntervalAsync(catalog, parameters),
+            "collection-summary-by-interval" => await CollectionSummaryByIntervalAsync(catalog, parameters),
             "collection-by-fund" => await CollectionByFundAsync(catalog, parameters),
             "collection-by-class" => await CollectionByClassAsync(catalog, parameters),
             "collection-trend" => await CollectionTrendAsync(catalog, parameters),
@@ -223,6 +224,10 @@ public class SmartFeeReportService : ISmartFeeReportService
                 new() { ["date"] = today }),
             Item("collection-by-interval", "Fee Collection by Interval", "Receipt detail between two dates.", "cash",
                 "Period collection drill-down.", true,
+                P(Param("dateFrom", "From", "date", true, monthStart), Param("dateTo", "To", "date", true, today)),
+                new() { ["dateFrom"] = monthStart, ["dateTo"] = today }),
+            Item("collection-summary-by-interval", "Fee Collection Summary by Interval", "Daily totals between two dates.", "cash",
+                "Daily totals for a date range.", true,
                 P(Param("dateFrom", "From", "date", true, monthStart), Param("dateTo", "To", "date", true, today)),
                 new() { ["dateFrom"] = monthStart, ["dateTo"] = today }),
             Item("collection-by-fund", "Collection by Fund Type", "Receipts rolled up by fund type.", "cash",
@@ -1177,6 +1182,24 @@ public class SmartFeeReportService : ISmartFeeReportService
         var data = await _feeReports.GetFeeCollectionInIntervalAsync(from, to);
         var rows = data.Items.Select(x => CollectionRow(x)).ToList();
         return Result(cat, rows, CollectionColumns(), "transactionDate", data.TotalAmount);
+    }
+
+    private async Task<SmartFeeReportResultDto> CollectionSummaryByIntervalAsync(SmartFeeReportCatalogItemDto cat, Dictionary<string, object?> p)
+    {
+        var (from, to) = RequireDateRange(p);
+        var data = await _feeReports.GetFeeCollectionInIntervalAsync(from, to);
+        var rows = data.Items
+            .GroupBy(x => x.TransactionDate.Date)
+            .OrderBy(g => g.Key)
+            .Select(g => Row(
+                ("date", g.Key.ToString("yyyy-MM-dd")),
+                ("received", g.Sum(x => x.Received))))
+            .Where(r => Dec(r, "received") > 0)
+            .ToList();
+
+        return Result(cat, rows, Cols(
+            ("date", "Date", "date"),
+            ("received", "Collected", "money")), null, rows.Sum(r => Dec(r, "received")));
     }
 
     private static Dictionary<string, object?> CollectionRow(FeeTransactionReportItemDto x)

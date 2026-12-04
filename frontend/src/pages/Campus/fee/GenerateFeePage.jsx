@@ -195,6 +195,7 @@ function StatCard({ icon: Icon, label, value, tone }) {
 export default function GenerateFeePage() {
   const canAll = hasCampusPermission('generate_fee_all')
   const canSingle = hasCampusPermission('generate_fee_single')
+  const canCustomAmount = hasCampusPermission('generate_fee_custom_amount')
 
   const pakistanNow = getPakistanDateParts()
   const yearOptions = useMemo(() => buildYearOptions(), [])
@@ -226,10 +227,16 @@ export default function GenerateFeePage() {
   }, [year, yearOptions])
 
   useEffect(() => {
-    if (amountMode !== 'custom' || !studentModalOpen) return
+    if (!canCustomAmount && amountMode !== 'tuition') {
+      setAmountMode('tuition')
+    }
+  }, [amountMode, canCustomAmount])
+
+  useEffect(() => {
+    if (amountMode !== 'custom' || !studentModalOpen || !canCustomAmount) return
     const id = window.setTimeout(() => customAmountRef.current?.focus(), 0)
     return () => window.clearTimeout(id)
-  }, [amountMode, studentModalOpen])
+  }, [amountMode, canCustomAmount, studentModalOpen])
 
   useEffect(() => {
     if (!focusSearchAfterSuccess.current || isGenerating || confirmOpen || !studentModalOpen) return
@@ -297,7 +304,7 @@ export default function GenerateFeePage() {
 
   const onStudentChange = (option) => {
     const regId = Number(option?.value)
-    focusTuitionAfterSelect.current = Boolean(regId)
+    focusTuitionAfterSelect.current = Boolean(regId) && canCustomAmount
     setSelectedStudent(option)
     if (regId) loadDetail(regId)
     else {
@@ -311,7 +318,7 @@ export default function GenerateFeePage() {
   }
 
   const onAmountCardKeyDown = (event) => {
-    if (event.key === 'ArrowRight') {
+    if (event.key === 'ArrowRight' && canCustomAmount) {
       event.preventDefault()
       setAmountMode('custom')
       return
@@ -809,87 +816,94 @@ export default function GenerateFeePage() {
                   </p>
                 )}
 
-                <div>
-                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-[13px] font-medium text-slate-700">Amount</p>
-                    {detail ? (
-                      <p className="inline-flex items-center gap-1.5 text-[11px] text-slate-500">
-                        <Kbd>Enter</Kbd>
-                        generate
+                {canCustomAmount ? (
+                  <div>
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-[13px] font-medium text-slate-700">Amount</p>
+                      {detail ? (
+                        <p className="inline-flex items-center gap-1.5 text-[11px] text-slate-500">
+                          <Kbd>Enter</Kbd>
+                          generate
+                        </p>
+                      ) : null}
+                    </div>
+                    <div className="grid gap-2.5 sm:grid-cols-2" role="radiogroup" aria-label="Amount">
+                      <RadioCard
+                        name="amount-mode"
+                        inputRef={tuitionAmountRef}
+                        onKeyDown={onAmountCardKeyDown}
+                        checked={amountMode === 'tuition'}
+                        onChange={() => setAmountMode('tuition')}
+                        title="Student tuition"
+                        description={
+                          detail
+                            ? `Use stored fee of ${money(detail.tuitionFee)}`
+                            : 'Use the student’s saved tuition fee'
+                        }
+                        hint={
+                          detail ? (
+                            <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-500">
+                              <Kbd>→</Kbd>
+                              Custom amount
+                            </span>
+                          ) : null
+                        }
+                        icon={Banknote}
+                        iconClass="bg-emerald-50 text-emerald-700"
+                        disabled={isGenerating || !detail}
+                      />
+                      <RadioCard
+                        name="amount-mode"
+                        onKeyDown={onAmountCardKeyDown}
+                        checked={amountMode === 'custom'}
+                        onChange={() => setAmountMode('custom')}
+                        title="Custom amount"
+                        description="Enter a one-off charge for this month"
+                        hint={
+                          detail ? (
+                            <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-500">
+                              <Kbd>←</Kbd>
+                              Student tuition
+                            </span>
+                          ) : null
+                        }
+                        icon={Banknote}
+                        iconClass="bg-amber-50 text-amber-700"
+                        disabled={isGenerating || !detail}
+                      />
+                    </div>
+                    {amountMode === 'custom' ? (
+                      <label className="mt-3 block text-[13px] font-medium text-slate-700">
+                        Amount
+                        <input
+                          ref={customAmountRef}
+                          {...INTEGER_INPUT_ATTRS}
+                          className={inputClass}
+                          value={customAmount}
+                          onChange={(e) => setCustomAmount(readIntegerInput(e))}
+                          onKeyDown={onCustomAmountKeyDown}
+                          placeholder="Enter amount"
+                          disabled={isGenerating || !detail}
+                        />
+                        <span className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] font-normal text-slate-500">
+                          <Kbd>←</Kbd>
+                          back to student tuition
+                        </span>
+                      </label>
+                    ) : null}
+                    {amountBelowReceived ? (
+                      <p className="mt-2 text-[13px] text-amber-900">
+                        Charge must be at least {money(periodReceived)} because fees were already received for{' '}
+                        {monthLabel} {year}.
                       </p>
                     ) : null}
                   </div>
-                  <div className="grid gap-2.5 sm:grid-cols-2" role="radiogroup" aria-label="Amount">
-                    <RadioCard
-                      name="amount-mode"
-                      inputRef={tuitionAmountRef}
-                      onKeyDown={onAmountCardKeyDown}
-                      checked={amountMode === 'tuition'}
-                      onChange={() => setAmountMode('tuition')}
-                      title="Student tuition"
-                      description={
-                        detail
-                          ? `Use stored fee of ${money(detail.tuitionFee)}`
-                          : 'Use the student’s saved tuition fee'
-                      }
-                      hint={
-                        detail ? (
-                          <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-500">
-                            <Kbd>→</Kbd>
-                            Custom amount
-                          </span>
-                        ) : null
-                      }
-                      icon={Banknote}
-                      iconClass="bg-emerald-50 text-emerald-700"
-                      disabled={isGenerating || !detail}
-                    />
-                    <RadioCard
-                      name="amount-mode"
-                      onKeyDown={onAmountCardKeyDown}
-                      checked={amountMode === 'custom'}
-                      onChange={() => setAmountMode('custom')}
-                      title="Custom amount"
-                      description="Enter a one-off charge for this month"
-                      hint={
-                        detail ? (
-                          <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-500">
-                            <Kbd>←</Kbd>
-                            Student tuition
-                          </span>
-                        ) : null
-                      }
-                      icon={Banknote}
-                      iconClass="bg-amber-50 text-amber-700"
-                      disabled={isGenerating || !detail}
-                    />
-                  </div>
-                  {amountMode === 'custom' ? (
-                    <label className="mt-3 block text-[13px] font-medium text-slate-700">
-                      Amount
-                      <input
-                        ref={customAmountRef}
-                        {...INTEGER_INPUT_ATTRS}
-                        className={inputClass}
-                        value={customAmount}
-                        onChange={(e) => setCustomAmount(readIntegerInput(e))}
-                        onKeyDown={onCustomAmountKeyDown}
-                        placeholder="Enter amount"
-                        disabled={isGenerating || !detail}
-                      />
-                      <span className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] font-normal text-slate-500">
-                        <Kbd>←</Kbd>
-                        back to student tuition
-                      </span>
-                    </label>
-                  ) : null}
-                  {amountBelowReceived ? (
-                    <p className="mt-2 text-[13px] text-amber-900">
-                      Charge must be at least {money(periodReceived)} because fees were already received for{' '}
-                      {monthLabel} {year}.
-                    </p>
-                  ) : null}
-                </div>
+                ) : amountBelowReceived ? (
+                  <p className="text-[13px] text-amber-900">
+                    Charge must be at least {money(periodReceived)} because fees were already received for{' '}
+                    {monthLabel} {year}.
+                  </p>
+                ) : null}
               </div>
 
               <div className="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50 px-5 py-3.5">

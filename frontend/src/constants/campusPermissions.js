@@ -65,6 +65,7 @@ export const FEE_REPORT_PERMISSIONS = {
   'dues-above-threshold': 'rpt_fee_dues_threshold',
   'collection-by-date': 'rpt_fee_coll_date',
   'collection-by-interval': 'rpt_fee_coll_interval',
+  'collection-summary-by-interval': 'rpt_fee_coll_interval',
   'collection-by-fund': 'rpt_fee_coll_fund',
   'collection-by-class': 'rpt_fee_coll_class',
   'collection-trend': 'rpt_fee_coll_trend',
@@ -102,6 +103,7 @@ export const CAMPUS_ROUTE_PERMISSIONS = [
   { prefix: '/campus/students/update-fee', permission: 'update_fee' },
   { prefix: '/campus/students/increment-fee', permission: 'update_fee' },
   { prefix: '/campus/exams/types', permission: 'exam_type' },
+  { prefix: '/campus/exams/subjects-by-class', permission: 'subject_classwise' },
   { prefix: '/campus/exams/entry', permission: 'create_exam' },
   { prefix: '/campus/exams/detailed-entry', permission: 'view_detailed_marks' },
   {
@@ -261,6 +263,7 @@ export const CAMPUS_LANDING_CANDIDATES = [
   { path: '/campus/exams/mark-sheet', permission: 'rpt_exam' },
   { path: '/campus/exams/exam-analysis', permission: 'rpt_exam' },
   { path: '/campus/exams/types', permission: 'exam_type' },
+  { path: '/campus/exams/subjects-by-class', permission: 'subject_classwise' },
   { path: '/campus/daily-reporting', permission: 'view_coordinator_reporting' },
   { path: '/campus/teacher-assignments', permission: 'subject_allocation' },
   { path: '/campus/timetables', permission: 'view_timetable' },

@@ -1778,6 +1778,16 @@ function StudentsPage() {
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [profileModal])
 
+  useEffect(() => {
+    if (!selectedStudent) return
+    const onKeyDown = (event) => {
+      if (event.key !== 'Escape') return
+      closeLedger()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [selectedStudent])
+
   const openFamily = async (student) => {
     const familyId = student.familyID ?? student.FamilyID
     if (familyId == null || familyId === '') {
@@ -2754,11 +2764,21 @@ function StudentsPage() {
       ) : null}
 
       {selectedStudent ? (
-        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/35 p-4 backdrop-blur-sm">
-          <div className="max-h-[85vh] w-full max-w-4xl overflow-hidden rounded-2xl bg-white shadow-xl">
+        <div
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/35 p-4 backdrop-blur-sm"
+          onClick={closeLedger}
+          role="presentation"
+        >
+          <div
+            className="max-h-[85vh] w-full max-w-4xl overflow-hidden rounded-2xl bg-white shadow-xl"
+            onClick={(event) => event.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="ledger-modal-title"
+          >
             <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
               <div>
-                <h2 className="text-xl font-semibold text-slate-800">
+                <h2 id="ledger-modal-title" className="text-xl font-semibold text-slate-800">
                   Ledger - {selectedStudent.fullName || selectedStudent.reg_Id}
                 </h2>
                 {selectedStudent.className || selectedStudent.ClassName ? (

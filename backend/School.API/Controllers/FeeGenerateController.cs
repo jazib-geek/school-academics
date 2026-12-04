@@ -1,8 +1,10 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using School.API.Services;
 using School.Application.Common;
 using School.Application.DTOs;
 using School.Application.Interfaces;
+using School.Infrastructure.Data;
 
 namespace School.API.Controllers;
 
@@ -11,11 +13,15 @@ namespace School.API.Controllers;
 [Route("api/fee/generate")]
 public class FeeGenerateController : ControllerBase
 {
-    private readonly IFeeGenerateService _service;
+    private const string CustomAmountPermission = "generate_fee_custom_amount";
 
-    public FeeGenerateController(IFeeGenerateService service)
+    private readonly IFeeGenerateService _service;
+    private readonly AppDbContext _context;
+
+    public FeeGenerateController(IFeeGenerateService service, AppDbContext context)
     {
         _service = service;
+        _context = context;
     }
 
     [HttpPost("all")]
@@ -69,6 +75,19 @@ public class FeeGenerateController : ControllerBase
     {
         if (request is null)
             return BadRequest(ApiResponse<object>.FailureResponse("Request is required."));
+
+        if (request.Amount != -1)
+        {
+            if (!CampusUserAccess.TryGetCampusUserId(User, out var campusUserId))
+                return Unauthorized();
+
+            if (!await CampusUserAccess.HasPermissionAsync(
+                    _context,
+                    campusUserId,
+                    CustomAmountPermission,
+                    cancellationToken))
+                return Forbid();
+        }
 
         try
         {
