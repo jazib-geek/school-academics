@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { BookOpen, FileBarChart2, Loader2, Printer, Search, UserRound } from 'lucide-react'
+import { BookOpen, FileBarChart2, LayoutGrid, Loader2, Printer, Search, UserRound } from 'lucide-react'
 import Select from 'react-select'
 import CampusShell from '../../../components/campus/CampusShell.jsx'
 import { getCampusPrintMeta } from '../../../utils/campusProfile'
 import { getClasses } from '../../../services/classService'
 import { getExamReportClassSubjects } from '../../../services/examReportService'
-import { getExamTypes, getStudentExamAnalysis, getSubjectExamAnalysis } from '../../../services/examService'
+import {
+  getExamMarkSheet,
+  getExamTypes,
+  getStudentExamAnalysis,
+  getSubjectExamAnalysis,
+} from '../../../services/examService'
 import { getBulkEditStudents } from '../../../services/studentService'
 
 const selectStyles = {
@@ -31,6 +36,12 @@ const TABS = [
     label: 'Subject wise',
     description: 'Class students as rows, exam types as columns',
     icon: BookOpen,
+  },
+  {
+    id: 'overall',
+    label: 'Overall',
+    description: 'Subjects as rows, class percentage for each exam type',
+    icon: LayoutGrid,
   },
 ]
 
@@ -143,6 +154,87 @@ function markCellClass(displayValue, usesGrade) {
   return 'text-slate-800'
 }
 
+/** Mark-sheet student percentage: positive marks ÷ all mark-row totals, truncated. Absent still counts in the total. */
+function studentSubjectPercentage(cells) {
+  let obtained = 0
+  let total = 0
+
+  for (const cell of cells || []) {
+    if (!cell?.hasMarks) continue
+    const totalMarks = Number(cell.totalMarks) || 0
+    if (totalMarks <= 0) continue
+    total += totalMarks
+    const marks = Number(cell.obtainedMarks)
+    if (marks > 0) obtained += marks
+  }
+
+  if (total <= 0) return null
+  return Math.trunc((obtained / total) * 100)
+}
+
+/** Mark-sheet subject percentage: mean of non-absent marks ÷ exam total, rounded. */
+function examTypeSubjectPercentage(students, examTypeId) {
+  let sum = 0
+  let count = 0
+  let totalMarks = 0
+
+  for (const student of students || []) {
+    const cell = cellByExamType(student.cells, examTypeId)
+    if (!cell?.hasMarks) continue
+    const cellTotal = Number(cell.totalMarks) || 0
+    if (cellTotal <= 0) continue
+    totalMarks = cellTotal
+    if (Number(cell.obtainedMarks) === -1) continue
+    sum += Number(cell.obtainedMarks) || 0
+    count += 1
+  }
+
+  if (totalMarks <= 0) return null
+  if (count === 0) return 0
+  return Math.round((sum / count / totalMarks) * 100)
+}
+
+function buildOverallSheet(examTypes, sheets) {
+  const subjects = new Map()
+  let className = ''
+
+  examTypes.forEach((examType, index) => {
+    const sheet = sheets[index]
+    if (!sheet) return
+    className = className || sheet.className || ''
+    const examTypeId = Number(examType.id)
+
+    for (const subject of sheet.subjects || []) {
+      let row = subjects.get(subject.subjectId)
+      if (!row) {
+        row = {
+          subjectId: subject.subjectId,
+          subjectName: subject.subjectName,
+          shortName: subject.shortName,
+          percentages: {},
+        }
+        subjects.set(subject.subjectId, row)
+      }
+      const average = (sheet.subjectAverages || []).find((item) => item.subjectId === subject.subjectId)
+      row.percentages[examTypeId] = average?.percentage ?? null
+    }
+  })
+
+  const rows = [...subjects.values()].sort((first, second) =>
+    String(first.subjectName || '').localeCompare(String(second.subjectName || '')),
+  )
+  if (!rows.length) return null
+
+  return {
+    className,
+    examTypes: examTypes.map((examType) => ({
+      examTypeId: Number(examType.id),
+      examTypeName: examType.name,
+    })),
+    subjects: rows,
+  }
+}
+
 export default function CampusExamAnalysisPage() {
   const { campusLabel, schoolName, sessionLabel, logoSrc } = getCampusPrintMeta()
 
@@ -161,19 +253,22 @@ export default function CampusExamAnalysisPage() {
 
   const [studentSheet, setStudentSheet] = useState(null)
   const [subjectSheet, setSubjectSheet] = useState(null)
+  const [overallSheet, setOverallSheet] = useState(null)
   const [studentHasLoaded, setStudentHasLoaded] = useState(false)
   const [subjectHasLoaded, setSubjectHasLoaded] = useState(false)
+  const [overallHasLoaded, setOverallHasLoaded] = useState(false)
   const [studentError, setStudentError] = useState('')
   const [subjectError, setSubjectError] = useState('')
+  const [overallError, setOverallError] = useState('')
 
   const [isMetaLoading, setIsMetaLoading] = useState(true)
   const [isStudentsLoading, setIsStudentsLoading] = useState(false)
   const [isSubjectsLoading, setIsSubjectsLoading] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
 
-  const sheet = mode === 'student' ? studentSheet : subjectSheet
-  const error = mode === 'student' ? studentError : subjectError
-  const hasLoaded = mode === 'student' ? studentHasLoaded : subjectHasLoaded
+  const sheet = mode === 'student' ? studentSheet : mode === 'subject' ? subjectSheet : overallSheet
+  const error = mode === 'student' ? studentError : mode === 'subject' ? subjectError : overallError
+  const hasLoaded = mode === 'student' ? studentHasLoaded : mode === 'subject' ? subjectHasLoaded : overallHasLoaded
 
   useEffect(() => {
     let cancelled = false
@@ -190,6 +285,7 @@ export default function CampusExamAnalysisPage() {
         if (!cancelled) {
           setStudentError('Unable to load classes or exam types.')
           setSubjectError('Unable to load classes or exam types.')
+          setOverallError('Unable to load classes or exam types.')
         }
       } finally {
         if (!cancelled) setIsMetaLoading(false)
@@ -212,8 +308,10 @@ export default function CampusExamAnalysisPage() {
       setSubjectId('')
       setStudentSheet(null)
       setSubjectSheet(null)
+      setOverallSheet(null)
       setStudentHasLoaded(false)
       setSubjectHasLoaded(false)
+      setOverallHasLoaded(false)
 
       const parsedSectionId = Number(sectionId)
       if (!parsedSectionId) return
@@ -332,6 +430,43 @@ export default function CampusExamAnalysisPage() {
       return
     }
 
+    if (mode === 'overall') {
+      setIsLoading(true)
+      setOverallError('')
+      setOverallHasLoaded(false)
+      try {
+        const selectedIds = new Set(parsedExamTypeIds)
+        const orderedTypes = examTypes.filter((type) => selectedIds.has(Number(type.id)))
+        const sheets = await Promise.all(
+          orderedTypes.map(async (type) => {
+            try {
+              return await getExamMarkSheet({
+                sectionId: parsedSectionId,
+                examTypeId: Number(type.id),
+                sortBy: 'regId',
+                includeDrawing: !markDrawingAsGrade,
+                includeStemp: !markStempAsGrade,
+              })
+            } catch (err) {
+              if (err?.response?.status === 404) return null
+              throw err
+            }
+          }),
+        )
+        const data = buildOverallSheet(orderedTypes, sheets)
+        setOverallSheet(data)
+        setOverallHasLoaded(true)
+        if (!data) setOverallError('No exam analysis found for this class and exam types.')
+      } catch (err) {
+        setOverallSheet(null)
+        setOverallHasLoaded(true)
+        setOverallError(err?.response?.data?.message || 'Unable to load overall exam analysis.')
+      } finally {
+        setIsLoading(false)
+      }
+      return
+    }
+
     if (mode === 'student') {
       const parsedStudentId = Number(studentId)
       if (!parsedStudentId) {
@@ -390,7 +525,7 @@ export default function CampusExamAnalysisPage() {
     } finally {
       setIsLoading(false)
     }
-  }, [examTypeIds, markDrawingAsGrade, markStempAsGrade, mode, sectionId, studentId, subjectId])
+  }, [examTypeIds, examTypes, markDrawingAsGrade, markStempAsGrade, mode, sectionId, studentId, subjectId])
 
   const onSubmit = (event) => {
     event.preventDefault()
@@ -425,7 +560,7 @@ export default function CampusExamAnalysisPage() {
                 <div>
                   <h1 className="text-2xl font-bold text-slate-800">Exam Analysis</h1>
                   <p className="text-sm text-slate-500">
-                    Compare marks across selected exam types, student wise or subject wise.
+                    Compare marks across selected exam types, student wise, subject wise, or overall.
                   </p>
                 </div>
               </div>
@@ -465,7 +600,7 @@ export default function CampusExamAnalysisPage() {
             </div>
 
             <div className="grid gap-3 md:grid-cols-12 md:items-end">
-              <label className="md:col-span-3">
+              <label className={mode === 'overall' ? 'md:col-span-5' : 'md:col-span-3'}>
                 <span className="mb-1 block text-sm font-medium text-slate-700">Class</span>
                 <Select
                   inputId="exam-analysis-class"
@@ -498,7 +633,7 @@ export default function CampusExamAnalysisPage() {
                     menuPosition="fixed"
                   />
                 </label>
-              ) : (
+              ) : mode === 'subject' ? (
                 <label className="md:col-span-3">
                   <span className="mb-1 block text-sm font-medium text-slate-700">Subject</span>
                   <Select
@@ -515,9 +650,9 @@ export default function CampusExamAnalysisPage() {
                     menuPosition="fixed"
                   />
                 </label>
-              )}
+              ) : null}
 
-              <label className="md:col-span-3">
+              <label className={mode === 'overall' ? 'md:col-span-5' : 'md:col-span-3'}>
                 <span className="mb-1 block text-sm font-medium text-slate-700">Exam types</span>
                 <Select
                   inputId="exam-analysis-exam-types"
@@ -534,6 +669,7 @@ export default function CampusExamAnalysisPage() {
                 />
               </label>
 
+              {mode === 'overall' ? null : (
               <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 md:col-span-2">
                 <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
                   <input
@@ -554,11 +690,12 @@ export default function CampusExamAnalysisPage() {
                   Mark Stemp as grade
                 </label>
               </div>
+              )}
 
               <button
                 type="submit"
                 disabled={isLoading || isMetaLoading}
-                className="inline-flex h-10 items-center justify-center gap-2 self-end rounded-lg bg-[var(--campus-primary)] px-4 text-sm font-semibold text-white hover:bg-[#344477] disabled:opacity-60 md:col-span-1"
+                className={`inline-flex h-10 items-center justify-center gap-2 self-end rounded-lg bg-[var(--campus-primary)] px-4 text-sm font-semibold text-white hover:bg-[#344477] disabled:opacity-60 ${mode === 'overall' ? 'md:col-span-2' : 'md:col-span-1'}`}
               >
                 {isLoading ? <Loader2 className="animate-spin" size={16} /> : <Search size={16} />}
                 Load
@@ -586,7 +723,9 @@ export default function CampusExamAnalysisPage() {
                   ? 'No analysis to display.'
                   : mode === 'student'
                     ? 'Select a class, student, and exam types, then load the sheet.'
-                    : 'Select a class, subject, and exam types, then load the sheet.'}
+                    : mode === 'subject'
+                      ? 'Select a class, subject, and exam types, then load the sheet.'
+                      : 'Select a class and exam types, then load the sheet.'}
               </div>
             ) : null}
           </form>
@@ -758,6 +897,7 @@ export default function CampusExamAnalysisPage() {
                         {examType.examTypeName}
                       </th>
                     ))}
+                    <th className="px-2 py-2 text-center font-semibold whitespace-nowrap">Percentage</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -780,6 +920,92 @@ export default function CampusExamAnalysisPage() {
                           </td>
                         )
                       })}
+                      <td className="px-2 py-1.5 text-center text-slate-700">
+                        {formatPercentValue(studentSubjectPercentage(student.cells))}
+                      </td>
+                    </tr>
+                  ))}
+                  <tr className="summary-row bg-slate-100 text-slate-800">
+                    <td colSpan={3} className="sticky left-0 z-10 bg-slate-100 px-3 py-1.5 font-semibold">
+                      Percentage
+                    </td>
+                    {(subjectSheet.examTypes || []).map((examType) => (
+                      <td
+                        key={`pct-${examType.examTypeId}`}
+                        className="px-2 py-1.5 text-center font-semibold"
+                      >
+                        {formatPercentValue(
+                          examTypeSubjectPercentage(subjectSheet.students, examType.examTypeId),
+                        )}
+                      </td>
+                    ))}
+                    <td />
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ) : null}
+
+        {!isLoading && mode === 'overall' && overallSheet ? (
+          <div className="print-area overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <div className="exam-sheet-header border-b border-slate-200 px-5 py-4">
+              <div className="exam-sheet-header-grid flex flex-wrap items-start justify-between gap-4">
+                <div className="exam-sheet-header-left flex min-w-[200px] items-start gap-3">
+                  <div className="exam-mark-sheet-logo-wrap shrink-0">
+                    <img src={logoSrc} alt="" className="h-10 w-10 object-contain" />
+                  </div>
+                  <div>
+                    <p className="exam-sheet-title text-xs font-semibold uppercase tracking-wider text-indigo-700">
+                      OVERALL EXAM ANALYSIS
+                    </p>
+                    <p className="exam-sheet-printed-at mt-1 text-xs text-slate-500">{printedAt}</p>
+                  </div>
+                </div>
+                <div className="exam-sheet-header-center text-center">
+                  <h2 className="exam-sheet-school-name text-lg font-bold text-slate-900">{schoolName}</h2>
+                  <p className="exam-sheet-campus-name text-sm font-bold text-slate-600">{campusLabel}</p>
+                  {sessionLabel ? (
+                    <p className="exam-sheet-session-line text-sm text-slate-600">Session: {sessionLabel}</p>
+                  ) : null}
+                </div>
+                <div className="exam-sheet-header-right text-right text-sm text-slate-600">
+                  <p>
+                    Class : <span className="font-semibold text-slate-800">{overallSheet.className}</span>
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="print-sheet-table min-w-full text-[13px] leading-snug">
+                <thead>
+                  <tr className="bg-indigo-50 text-slate-700">
+                    <th className="sticky left-0 z-10 bg-indigo-50 px-3 py-2 text-left font-semibold">Subject</th>
+                    {(overallSheet.examTypes || []).map((examType) => (
+                      <th
+                        key={examType.examTypeId}
+                        className="px-2 py-2 text-center font-semibold whitespace-nowrap"
+                      >
+                        {examType.examTypeName}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {(overallSheet.subjects || []).map((subject) => (
+                    <tr key={subject.subjectId} className="hover:bg-slate-50/70">
+                      <td className="sticky left-0 z-10 bg-white px-3 py-1.5 font-medium text-slate-900 whitespace-nowrap">
+                        {subject.subjectName || subject.shortName}
+                      </td>
+                      {(overallSheet.examTypes || []).map((examType) => (
+                        <td
+                          key={`${subject.subjectId}-${examType.examTypeId}`}
+                          className="px-2 py-1.5 text-center font-semibold text-slate-800"
+                        >
+                          {formatPercentValue(subject.percentages?.[examType.examTypeId])}
+                        </td>
+                      ))}
                     </tr>
                   ))}
                 </tbody>

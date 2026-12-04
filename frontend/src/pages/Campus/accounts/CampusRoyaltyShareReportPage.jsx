@@ -95,32 +95,57 @@ function formatClosedAt(value) {
   })
 }
 
+const SECURITY_DEPOSIT_FUND_TYPE_ID = 7
+
+function isSecurityDepositFundLine(line) {
+  if (Number(line.fundTypeId) === SECURITY_DEPOSIT_FUND_TYPE_ID) return true
+  const name = String(line.fundTypeName || '').toLowerCase()
+  return name.includes('security')
+}
+
+function computeRoyaltyAmount(totalCollected, percent) {
+  return Math.round(((Number(totalCollected) || 0) * (Number(percent) || 0)) / 100)
+}
+
 function mapMonthDto(raw) {
   if (!raw) return null
+  const isClosed = Boolean(raw.isClosed ?? raw.IsClosed)
+  const royaltySharePercent = Number(raw.royaltySharePercent ?? raw.RoyaltySharePercent ?? 0)
+  const fundBreakdown = mapFundBreakdown(raw.fundBreakdown ?? raw.FundBreakdown)
+
+  let totalFeeCollected = Number(raw.totalFeeCollected ?? raw.TotalFeeCollected ?? 0)
+  let royaltyAmount = Number(raw.royaltyAmount ?? raw.RoyaltyAmount ?? 0)
+  if (!isClosed) {
+    totalFeeCollected = fundBreakdown.reduce((sum, line) => sum + (Number(line.collected) || 0), 0)
+    royaltyAmount = computeRoyaltyAmount(totalFeeCollected, royaltySharePercent)
+  }
+
   return {
     calendarYear: raw.calendarYear ?? raw.CalendarYear,
     calendarMonth: raw.calendarMonth ?? raw.CalendarMonth,
-    isClosed: Boolean(raw.isClosed ?? raw.IsClosed),
-    totalFeeCollected: Number(raw.totalFeeCollected ?? raw.TotalFeeCollected ?? 0),
-    royaltySharePercent: Number(raw.royaltySharePercent ?? raw.RoyaltySharePercent ?? 0),
-    royaltyAmount: Number(raw.royaltyAmount ?? raw.RoyaltyAmount ?? 0),
+    isClosed,
+    totalFeeCollected,
+    royaltySharePercent,
+    royaltyAmount,
     voucherNo: raw.voucherNo ?? raw.VoucherNo ?? null,
     closedByUserName: raw.closedByUserName ?? raw.ClosedByUserName ?? null,
     closedAtPkt: raw.closedAtPkt ?? raw.ClosedAtPkt ?? null,
     campusLabel: raw.campusLabel ?? raw.CampusLabel ?? null,
     schoolName: raw.schoolName ?? raw.SchoolName ?? null,
-    fundBreakdown: mapFundBreakdown(raw.fundBreakdown ?? raw.FundBreakdown),
+    fundBreakdown,
   }
 }
 
 function mapFundBreakdown(raw) {
   if (!Array.isArray(raw)) return []
-  return raw.map((line) => ({
-    fundTypeId: line.fundTypeId ?? line.FundTypeId ?? 0,
-    fundTypeName: line.fundTypeName ?? line.FundTypeName ?? 'Fee',
-    collected: Number(line.collected ?? line.Collected ?? 0),
-    royaltyShare: Number(line.royaltyShare ?? line.RoyaltyShare ?? 0),
-  }))
+  return raw
+    .map((line) => ({
+      fundTypeId: line.fundTypeId ?? line.FundTypeId ?? 0,
+      fundTypeName: line.fundTypeName ?? line.FundTypeName ?? 'Fee',
+      collected: Number(line.collected ?? line.Collected ?? 0),
+      royaltyShare: Number(line.royaltyShare ?? line.RoyaltyShare ?? 0),
+    }))
+    .filter((line) => !isSecurityDepositFundLine(line))
 }
 
 function mapHistoryItem(raw) {
