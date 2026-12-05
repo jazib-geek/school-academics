@@ -259,6 +259,73 @@ public class CampusSettingsService : ICampusSettingsService
         await _context.SaveChangesAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<SubjectMasterDto>> GetSubjectsAsync(CancellationToken cancellationToken = default)
+    {
+        var rows = await _context.SubjectMasters.AsNoTracking()
+            .OrderBy(x => x.SubjectName)
+            .ThenBy(x => x.ID)
+            .ToListAsync(cancellationToken);
+        return rows.Select(MapSubject).ToList();
+    }
+
+    public async Task<SubjectMasterDto> CreateSubjectAsync(SubjectMasterUpsertDto request, CancellationToken cancellationToken = default)
+    {
+        var name = RequireName(request.Name, "Subject name");
+        await EnsureSubjectNameAvailableAsync(name, null, cancellationToken);
+        var entity = new SubjectMaster
+        {
+            SubjectName = name,
+            ShortName = CleanOptional(request.ShortName),
+            GroupName = CleanOptional(request.GroupName),
+            Charges = NormalizeCharges(request.Charges),
+            IsActive = request.IsActive
+        };
+        _context.SubjectMasters.Add(entity);
+        await _context.SaveChangesAsync(cancellationToken);
+        return MapSubject(entity);
+    }
+
+    public async Task<SubjectMasterDto> UpdateSubjectAsync(int id, SubjectMasterUpsertDto request, CancellationToken cancellationToken = default)
+    {
+        var entity = await _context.SubjectMasters.FirstOrDefaultAsync(x => x.ID == id, cancellationToken)
+            ?? throw new KeyNotFoundException("Subject not found.");
+        var name = RequireName(request.Name, "Subject name");
+        await EnsureSubjectNameAvailableAsync(name, id, cancellationToken);
+        entity.SubjectName = name;
+        entity.ShortName = CleanOptional(request.ShortName);
+        entity.GroupName = CleanOptional(request.GroupName);
+        entity.Charges = NormalizeCharges(request.Charges);
+        entity.IsActive = request.IsActive;
+        await _context.SaveChangesAsync(cancellationToken);
+        return MapSubject(entity);
+    }
+
+    public async Task SetSubjectStatusAsync(int id, bool isActive, CancellationToken cancellationToken = default)
+    {
+        var entity = await _context.SubjectMasters.FirstOrDefaultAsync(x => x.ID == id, cancellationToken)
+            ?? throw new KeyNotFoundException("Subject not found.");
+        entity.IsActive = isActive;
+        await _context.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task DeleteSubjectAsync(int id, CancellationToken cancellationToken = default)
+    {
+        var inClasswise = await _context.SubjectClasswises.AsNoTracking()
+            .AnyAsync(x => x.SubjectID == id, cancellationToken);
+        if (inClasswise)
+            throw new InvalidOperationException("This subject is assigned to one or more classes and cannot be deleted.");
+
+        var inExams = await _context.Exams.AsNoTracking()
+            .AnyAsync(x => x.SubjectID == id, cancellationToken);
+        if (inExams)
+            throw new InvalidOperationException("This subject is used in exam records and cannot be deleted.");
+
+        var entity = await _context.SubjectMasters.FirstOrDefaultAsync(x => x.ID == id, cancellationToken)
+            ?? throw new KeyNotFoundException("Subject not found.");
+        _context.SubjectMasters.Remove(entity);
+        await _context.SaveChangesAsync(cancellationToken);
+    }
+
     private async Task<(Class Klass, SectionColor Color, string Display)> ResolveSectionPartsAsync(
         CampusSectionUpsertDto request,
         CancellationToken cancellationToken)
@@ -307,6 +374,21 @@ public class CampusSettingsService : ICampusSettingsService
         if (taken) throw new InvalidOperationException("A degree with this name already exists.");
     }
 
+    private async Task EnsureSubjectNameAvailableAsync(string name, int? excludingId, CancellationToken cancellationToken)
+    {
+        var taken = await _context.SubjectMasters.AsNoTracking().AnyAsync(
+            x => x.SubjectName == name && (!excludingId.HasValue || x.ID != excludingId.Value),
+            cancellationToken);
+        if (taken) throw new InvalidOperationException("A subject with this name already exists.");
+    }
+
+    private static decimal? NormalizeCharges(decimal? charges)
+    {
+        if (charges is null) return null;
+        if (charges < 0) throw new ArgumentException("Charges cannot be negative.");
+        return decimal.Truncate(charges.Value);
+    }
+
     private static string RequireName(string? value, string label)
     {
         var name = (value ?? string.Empty).Trim();
@@ -348,6 +430,16 @@ public class CampusSettingsService : ICampusSettingsService
         Id = row.ID,
         Name = row.DegreeTitle ?? string.Empty,
         Type = row.Type,
+        IsActive = row.IsActive != false
+    };
+
+    private static SubjectMasterDto MapSubject(SubjectMaster row) => new()
+    {
+        Id = row.ID,
+        Name = row.SubjectName ?? string.Empty,
+        ShortName = row.ShortName,
+        GroupName = row.GroupName,
+        Charges = row.Charges,
         IsActive = row.IsActive != false
     };
 

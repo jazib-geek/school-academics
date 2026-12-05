@@ -203,6 +203,10 @@ public class AppDbContext : DbContext
         // to dbo so new migrations never CREATE TABLE under the login schema.
         modelBuilder.HasDefaultSchema("dbo");
         modelBuilder.ApplyConfiguration(new ParentPushDeviceConfiguration());
+        modelBuilder.ApplyConfiguration(new EmployeePushDeviceConfiguration());
+        modelBuilder.ApplyConfiguration(new EmployeeNoticeConfiguration());
+        modelBuilder.ApplyConfiguration(new EmployeeAnnouncementConfiguration());
+        modelBuilder.ApplyConfiguration(new EmployeePushDeliveryConfiguration());
         modelBuilder.ApplyConfiguration(new ParentAnnouncementPushConfiguration());
         modelBuilder.ApplyConfiguration(new ParentPushDeliveryConfiguration());
 
@@ -588,6 +592,8 @@ public class AppDbContext : DbContext
 
             entity.Property(e => e.Charges)
                   .HasColumnType("decimal(18,0)");
+
+            entity.Property(e => e.IsActive);
         });
 
         modelBuilder.Entity<ComplaintUpdate>(entity => { entity.ToTable("tbl_ComplaintUpdate"); entity.HasKey(e => e.ID); });

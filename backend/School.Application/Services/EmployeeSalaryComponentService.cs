@@ -12,15 +12,18 @@ public class EmployeeSalaryComponentService : IEmployeeSalaryComponentService
     private readonly AppDbContext _context;
     private readonly IEmployeeSalaryService _salaryService;
     private readonly IActivityLogService _activityLogService;
+    private readonly EmployeePushService _employeePush;
 
     public EmployeeSalaryComponentService(
         AppDbContext context,
         IEmployeeSalaryService salaryService,
-        IActivityLogService activityLogService)
+        IActivityLogService activityLogService,
+        EmployeePushService employeePush)
     {
         _context = context;
         _salaryService = salaryService;
         _activityLogService = activityLogService;
+        _employeePush = employeePush;
     }
 
     public async Task<IReadOnlyList<EmployeeSalaryComponentDto>> GetByEmployeeAsync(
@@ -178,6 +181,9 @@ public class EmployeeSalaryComponentService : IEmployeeSalaryComponentService
             };
 
         var wasCreated = existing == null;
+        var changed = existing == null || existing.Amount != Math.Round(request.Amount, 2)
+            || existing.Month != request.Month || existing.Year != request.Year
+            || existing.Description != (string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim());
         (int Month, int Year)? previousPeriod = null;
         if (existing != null)
         {
@@ -209,6 +215,8 @@ public class EmployeeSalaryComponentService : IEmployeeSalaryComponentService
             _context.EmployeeSalaryComponents.Add(existing);
         }
 
+        if (changed)
+            await _employeePush.LoanSecurityAsync(request.EmployeeId, type, request.Month, request.Year, cancellationToken);
         await _context.SaveChangesAsync(cancellationToken);
 
         var after = new
@@ -286,6 +294,7 @@ public class EmployeeSalaryComponentService : IEmployeeSalaryComponentService
         };
 
         _context.EmployeeSalaryComponents.Remove(row);
+        await _employeePush.LoanSecurityAsync(employeeId, row.ComponentType, month, year, cancellationToken);
         await _context.SaveChangesAsync(cancellationToken);
 
         await _activityLogService.WriteAsync(

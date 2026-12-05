@@ -65,6 +65,28 @@ public class DegreeLookupUpsertDto
     public bool IsActive { get; set; } = true;
 }
 
+public class SubjectMasterDto
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string? ShortName { get; set; }
+    public string? GroupName { get; set; }
+    public decimal? Charges { get; set; }
+    public bool IsActive { get; set; }
+}
+
+public class SubjectMasterUpsertDto
+{
+    [Required, StringLength(500)]
+    public string Name { get; set; } = string.Empty;
+    [StringLength(100)]
+    public string? ShortName { get; set; }
+    [StringLength(500)]
+    public string? GroupName { get; set; }
+    public decimal? Charges { get; set; }
+    public bool IsActive { get; set; } = true;
+}
+
 public class CampusSectionDto
 {
     public int Id { get; set; }

@@ -63,6 +63,8 @@ def delete_if_exists(ftp, remote_name):
 
 def skip_upload(filename):
     lower = filename.lower()
+    if fnmatch.fnmatch(lower, "*firebase-admin*.json") or fnmatch.fnmatch(lower, "*service-account*.json"):
+        return True
     if lower == "web.config":
         return True
     if lower == "appsettings.json":
@@ -107,7 +109,9 @@ def cmd_upload(ftp, local_root):
     if not root.is_dir():
         print(f"::error::Publish directory not found: {root}", file=sys.stderr)
         return 1
-    for dirpath, _, filenames in os.walk(root):
+    for dirpath, directories, filenames in os.walk(root):
+        # Server-managed credentials survive deploys and cannot be uploaded by CI.
+        directories[:] = [name for name in directories if name.lower() != "app_data"]
         rel_dir = Path(dirpath).relative_to(root).as_posix()
         if rel_dir != ".":
             ensure_dir(ftp, rel_dir)

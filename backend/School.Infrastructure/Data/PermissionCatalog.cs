@@ -199,6 +199,7 @@ public static class PermissionCatalog
         Add("view_fee_dashboard", "Fee Dashboard / Analysis", "Fee");
         Add("view_discipline", "View Discipline", "Student");
         Add("generate_fee_custom_amount", "Generate Fee Custom Amount", "Fee");
+        Add("manage_employee_announcements", "Manage Employee Announcements", "Employee");
 
         return items
             .Select((item, index) => new Permission

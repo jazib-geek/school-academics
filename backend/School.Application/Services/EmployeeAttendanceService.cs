@@ -24,6 +24,7 @@ public class EmployeeAttendanceService : IEmployeeAttendanceService
     private readonly IEmployeeAttendanceLiveUpdateSink _liveUpdateSink;
     private readonly ICampusNotificationService _notificationService;
     private readonly IActivityLogService _activityLogService;
+    private readonly EmployeePushService _employeePush;
 
     public EmployeeAttendanceService(
         IEmployeeAttendanceRepository employeeAttendanceRepository,
@@ -31,7 +32,8 @@ public class EmployeeAttendanceService : IEmployeeAttendanceService
         TenantContext tenantContext,
         IEmployeeAttendanceLiveUpdateSink liveUpdateSink,
         ICampusNotificationService notificationService,
-        IActivityLogService activityLogService)
+        IActivityLogService activityLogService,
+        EmployeePushService employeePush)
     {
         _employeeAttendanceRepository = employeeAttendanceRepository;
         _context = context;
@@ -39,6 +41,7 @@ public class EmployeeAttendanceService : IEmployeeAttendanceService
         _liveUpdateSink = liveUpdateSink;
         _notificationService = notificationService;
         _activityLogService = activityLogService;
+        _employeePush = employeePush;
     }
 
     public async Task<EmployeeAttendanceLiveDayDto> GetLiveDayAsync(
@@ -502,6 +505,10 @@ public class EmployeeAttendanceService : IEmployeeAttendanceService
                 todaySalary);
         }
 
+        if (punchType == "CheckIn" && lateMinutes > 0)
+            await _employeePush.QueueAsync(employee.ID, EmployeePushTypes.BiometricLate,
+                "Attendance marked late", $"Your check-in on {today:dd MMM yyyy} at {punchAt:hh:mm tt} was marked late ({lateMinutes} minutes).",
+                "/employee/my-attendance", cancellationToken, $"{employee.ID}:{today:yyyy-MM-dd}");
         await _context.SaveChangesAsync(cancellationToken);
 
         var liveRow = new EmployeeAttendanceLiveRowDto
@@ -816,6 +823,8 @@ public class EmployeeAttendanceService : IEmployeeAttendanceService
             },
             cancellationToken);
 
+        if (JsonSerializer.Serialize(before) != JsonSerializer.Serialize(SnapshotAttendance(row)))
+            await _employeePush.AttendanceCorrectedAsync(employee.ID, row.Date.Value.Date, cancellationToken);
         await _context.SaveChangesAsync(cancellationToken);
         await PublishLiveIfTodayAsync(row, employee, calc, cancellationToken);
         return ToMutationResult(row, employee, calc);
@@ -884,6 +893,7 @@ public class EmployeeAttendanceService : IEmployeeAttendanceService
             cancellationToken);
 
         _context.EmployeeAttendances.Remove(row);
+        await _employeePush.AttendanceCorrectedAsync(employee.ID, targetDate, cancellationToken);
         await _context.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return result;
@@ -942,6 +952,7 @@ public class EmployeeAttendanceService : IEmployeeAttendanceService
             SnapshotAttendance(row),
             calc);
 
+        await _employeePush.AttendanceCorrectedAsync(employee.ID, targetDate, cancellationToken);
         await _context.SaveChangesAsync(cancellationToken);
 
         await _activityLogService.WriteAsync(
@@ -1058,6 +1069,7 @@ public class EmployeeAttendanceService : IEmployeeAttendanceService
                 SnapshotAttendance(row),
                 calc);
             marked.Add((row, before, calc, date));
+            await _employeePush.AttendanceCorrectedAsync(employee.ID, date, cancellationToken);
         }
 
         await _context.SaveChangesAsync(cancellationToken);
@@ -1212,6 +1224,8 @@ public class EmployeeAttendanceService : IEmployeeAttendanceService
             ApplyHoliday(row, employee, salaryPerDay);
             row.UpdatedBy = editedByUsername;
             row.ChangeJson = BuildHolidayChangeJson(editedByUsername, before, SnapshotAttendance(row));
+            if (JsonSerializer.Serialize(before) != JsonSerializer.Serialize(SnapshotAttendance(row)))
+                await _employeePush.AttendanceCorrectedAsync(employee.ID, targetDate, cancellationToken);
             markedCount++;
         }
 
@@ -1337,6 +1351,8 @@ public class EmployeeAttendanceService : IEmployeeAttendanceService
                 FormatHhMm(expected.CheckIn),
                 FormatHhMm(expected.CheckOut));
 
+            if (JsonSerializer.Serialize(before) != JsonSerializer.Serialize(after))
+                await _employeePush.AttendanceCorrectedAsync(employee.ID, targetDate, cancellationToken);
             await PublishLiveIfTodayAsync(row, employee, calc, cancellationToken);
             recalculatedCount++;
         }

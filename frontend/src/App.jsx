@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
+import EmployeeAnnouncementsPage from './pages/Campus/employees/EmployeeAnnouncementsPage.jsx'
 import LoginPage from './pages/Auth/LoginPage.jsx'
 import DashboardPage from './pages/Campus/dashboard/DashboardPage.jsx'
 import StudentsPage from './pages/Campus/students/StudentsPage.jsx'
@@ -62,6 +63,7 @@ import CampusLeaveApplicationsPage from './pages/Campus/leave/CampusLeaveApplica
 import CampusClassesPage from './pages/Campus/settings/CampusClassesPage.jsx'
 import CampusSectionsPage from './pages/Campus/settings/CampusSectionsPage.jsx'
 import CampusSectionColorsPage from './pages/Campus/settings/CampusSectionColorsPage.jsx'
+import CampusSubjectsPage from './pages/Campus/settings/CampusSubjectsPage.jsx'
 import CampusOccupationsPage from './pages/Campus/settings/CampusOccupationsPage.jsx'
 import CampusDegreesPage from './pages/Campus/settings/CampusDegreesPage.jsx'
 import CampusDailyDiaryPage from './pages/Campus/daily-diary/CampusDailyDiaryPage.jsx'
@@ -705,6 +707,14 @@ function App() {
         }
       />
       <Route
+        path="/campus/settings/subjects"
+        element={
+          <ProtectedRoute>
+            <CampusSubjectsPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/campus/settings/occupations"
         element={
           <ProtectedRoute>
@@ -791,6 +801,10 @@ function App() {
             <CampusDesignationsPage />
           </ProtectedRoute>
         }
+      />
+      <Route
+        path="/campus/employee-announcements"
+        element={<ProtectedRoute><EmployeeAnnouncementsPage /></ProtectedRoute>}
       />
       <Route
         path="/campus/employee-loans"

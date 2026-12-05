@@ -128,6 +128,29 @@ builder.Services.AddScoped<ParentPushService>();
 builder.Services.AddScoped<ParentPushDispatcher>();
 builder.Services.AddSingleton<IParentPushSender, FirebaseParentPushSender>();
 builder.Services.AddHostedService<ParentPushWorker>();
+builder.Services.AddOptions<EmployeePushOptions>().Bind(builder.Configuration.GetSection("EmployeePush"))
+    .PostConfigure(o => o.ServiceAccountPath = EmployeePushCredentialPath.Resolve(
+        o.ServiceAccountPath, builder.Environment.ContentRootPath))
+    .Validate(o => !o.Enabled || (!string.IsNullOrWhiteSpace(o.ProjectId)
+        && !string.IsNullOrWhiteSpace(o.ServiceAccountPath) && File.Exists(o.ServiceAccountPath)
+        && !string.IsNullOrWhiteSpace(o.RegistryCampus)
+        && !string.IsNullOrWhiteSpace(builder.Configuration[$"CampusSettings:Campuses:{o.RegistryCampus}"])),
+        "Enabled employee push requires a project, existing service-account file and configured registry campus.")
+    .ValidateOnStart();
+builder.Services.AddSingleton(sp => new EmployeePushRegistry(() =>
+{
+    var settings = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<EmployeePushOptions>>().Value;
+    var connection = builder.Configuration[$"CampusSettings:Campuses:{settings.RegistryCampus}"];
+    if (string.IsNullOrWhiteSpace(settings.RegistryCampus) || string.IsNullOrWhiteSpace(connection))
+        throw new InvalidOperationException("Employee push registry campus is not configured.");
+    return new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlServer(connection, sql =>
+        sql.UseSchoolMigrationsHistory(typeof(AppDbContext).Assembly.FullName)).Options);
+}));
+builder.Services.AddScoped<EmployeePushService>();
+builder.Services.AddScoped<EmployeeAnnouncementService>();
+builder.Services.AddScoped<EmployeePushDispatcher>();
+builder.Services.AddSingleton<IEmployeePushSender, FirebaseEmployeePushSender>();
+builder.Services.AddHostedService<EmployeePushWorker>();
 builder.Services.AddScoped<IFamilyAccountService, FamilyAccountService>();
 builder.Services.AddScoped<IAttendanceService, AttendanceService>();
 builder.Services.AddScoped<IStudentShortLeaveService, StudentShortLeaveService>();
@@ -247,6 +270,7 @@ using (var scope = app.Services.CreateScope())
 }
 
 // Configure the HTTP request pipeline.
+app.UseMiddleware<PrivateAppDataMiddleware>();
 app.UseSwagger();
 app.UseSwaggerUI();
 

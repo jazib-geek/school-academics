@@ -71,6 +71,7 @@ jobs:
           bash -n scripts/ci-deploy-api-ftp.sh
           bash -n scripts/ci-restore-api-ftp.sh
           python3 -m py_compile scripts/ftp_site.py
+          python3 scripts/test_ftp_site.py
           head -1 scripts/ci-deploy-api-ftp.sh | grep -q '^#!/usr/bin/env bash$'
 
       - id: ftp-config

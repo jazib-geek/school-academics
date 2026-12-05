@@ -12,13 +12,16 @@ public class TeacherConductService : ITeacherConductService
 {
     private readonly AppDbContext _context;
     private readonly ICampusNotificationService _notificationService;
+    private readonly EmployeePushService _employeePush;
 
     public TeacherConductService(
         AppDbContext context,
-        ICampusNotificationService notificationService)
+        ICampusNotificationService notificationService,
+        EmployeePushService employeePush)
     {
         _context = context;
         _notificationService = notificationService;
+        _employeePush = employeePush;
     }
 
     public async Task<IReadOnlyList<TeacherConductTypeDto>> GetCatalogAsync(
@@ -192,6 +195,8 @@ public class TeacherConductService : ITeacherConductService
                     && x.ConductTypeId == request.ConductTypeId,
                 cancellationToken);
 
+        var contentChanged = existing == null || existing.Remarks != remarks
+            || !existing.NoteTags.Select(t => t.TagId).Order().SequenceEqual(tagIds.Order());
         if (existing is null)
         {
             existing = new TeacherConductNote
@@ -218,6 +223,10 @@ public class TeacherConductService : ITeacherConductService
         foreach (var tagId in tagIds)
             existing.NoteTags.Add(new TeacherConductNoteTag { TagId = tagId });
 
+        if (contentChanged)
+            await _employeePush.QueueAsync(request.SubjectEmployeeId, EmployeePushTypes.TeacherConduct,
+                "Teacher conduct recorded", $"{type.Name} was recorded for {request.NoteDate:dd MMM yyyy}. Open My conduct to view details.",
+                "/employee/my-conduct", cancellationToken);
         await _context.SaveChangesAsync(cancellationToken);
 
         var saved = (await LoadNotesAsync(x => x.Id == existing.Id, cancellationToken)).FirstOrDefault()

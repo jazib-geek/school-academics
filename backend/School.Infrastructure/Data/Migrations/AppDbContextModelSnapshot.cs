@@ -3545,6 +3545,49 @@ namespace School.Infrastructure.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("School.Infrastructure.Entities.EmployeeAnnouncement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("EmployeeId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<int>("QueuedDeviceCount")
+                        .HasColumnType("int");
+
+                    b.Property<int>("RecipientCount")
+                        .HasColumnType("int");
+
+                    b.Property<string>("SenderName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("SenderUserId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAtUtc");
+
+                    b.ToTable("EmployeeAnnouncement", "dbo");
+                });
+
             modelBuilder.Entity("School.Infrastructure.Entities.EmployeeAsset", b =>
                 {
                     b.Property<int>("ID")
@@ -3780,6 +3823,152 @@ namespace School.Infrastructure.Data.Migrations
                     b.HasIndex("EmpID");
 
                     b.ToTable("tblEmployeeExperience", "dbo");
+                });
+
+            modelBuilder.Entity("School.Infrastructure.Entities.EmployeeNotice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("EmployeeId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("EventKey")
+                        .IsRequired()
+                        .HasMaxLength(180)
+                        .HasColumnType("nvarchar(180)");
+
+                    b.Property<string>("Link")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<DateTime?>("ReadAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EventKey")
+                        .IsUnique();
+
+                    b.HasIndex("EmployeeId", "CreatedAtUtc");
+
+                    b.ToTable("EmployeeNotice", "dbo");
+                });
+
+            modelBuilder.Entity("School.Infrastructure.Entities.EmployeePushDelivery", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("CompletedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("LeaseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("LeaseUntilUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("NextAttemptUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("NoticeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Outcome")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<Guid>("RegistrationVersion")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompletedAtUtc", "NextAttemptUtc");
+
+                    b.HasIndex("NoticeId", "DeviceId")
+                        .IsUnique();
+
+                    b.ToTable("EmployeePushDelivery", "dbo");
+                });
+
+            modelBuilder.Entity("School.Infrastructure.Entities.EmployeePushDevice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Campus")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<int>("EmployeeId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Fid")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<string>("FidHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<Guid>("InstallationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("RegistrationVersion")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FidHash")
+                        .IsUnique();
+
+                    b.HasIndex("InstallationId")
+                        .IsUnique();
+
+                    b.HasIndex("Campus", "EmployeeId", "IsActive");
+
+                    b.ToTable("EmployeePushDevice", "dbo");
                 });
 
             modelBuilder.Entity("School.Infrastructure.Entities.EmployeeQualification", b =>
@@ -6218,6 +6407,15 @@ namespace School.Infrastructure.Data.Migrations
                             ModuleHead = "Fee",
                             Name = "Generate Fee Custom Amount",
                             SortOrder = 1530
+                        },
+                        new
+                        {
+                            Id = 154,
+                            Code = "manage_employee_announcements",
+                            IsActive = true,
+                            ModuleHead = "Employee",
+                            Name = "Manage Employee Announcements",
+                            SortOrder = 1540
                         });
                 });
 
@@ -7615,6 +7813,9 @@ namespace School.Infrastructure.Data.Migrations
                         .HasMaxLength(500)
                         .IsUnicode(true)
                         .HasColumnType("nvarchar(500)");
+
+                    b.Property<bool?>("IsActive")
+                        .HasColumnType("bit");
 
                     b.Property<string>("ShortName")
                         .HasMaxLength(100)
@@ -9441,6 +9642,17 @@ namespace School.Infrastructure.Data.Migrations
                     b.Navigation("Employee");
                 });
 
+            modelBuilder.Entity("School.Infrastructure.Entities.EmployeePushDelivery", b =>
+                {
+                    b.HasOne("School.Infrastructure.Entities.EmployeeNotice", "Notice")
+                        .WithMany("Deliveries")
+                        .HasForeignKey("NoticeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Notice");
+                });
+
             modelBuilder.Entity("School.Infrastructure.Entities.EmployeeQualification", b =>
                 {
                     b.HasOne("School.Infrastructure.Entities.Employee", "Employee")
@@ -9885,6 +10097,11 @@ namespace School.Infrastructure.Data.Migrations
                     b.Navigation("Experiences");
 
                     b.Navigation("Qualifications");
+                });
+
+            modelBuilder.Entity("School.Infrastructure.Entities.EmployeeNotice", b =>
+                {
+                    b.Navigation("Deliveries");
                 });
 
             modelBuilder.Entity("School.Infrastructure.Entities.EmployeeRealtimeNotification", b =>

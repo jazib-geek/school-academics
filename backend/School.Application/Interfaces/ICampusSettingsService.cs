@@ -29,4 +29,10 @@ public interface ICampusSettingsService
     Task<DegreeLookupDto> CreateDegreeAsync(DegreeLookupUpsertDto request, CancellationToken cancellationToken = default);
     Task<DegreeLookupDto> UpdateDegreeAsync(int id, DegreeLookupUpsertDto request, CancellationToken cancellationToken = default);
     Task SetDegreeStatusAsync(int id, bool isActive, CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<SubjectMasterDto>> GetSubjectsAsync(CancellationToken cancellationToken = default);
+    Task<SubjectMasterDto> CreateSubjectAsync(SubjectMasterUpsertDto request, CancellationToken cancellationToken = default);
+    Task<SubjectMasterDto> UpdateSubjectAsync(int id, SubjectMasterUpsertDto request, CancellationToken cancellationToken = default);
+    Task SetSubjectStatusAsync(int id, bool isActive, CancellationToken cancellationToken = default);
+    Task DeleteSubjectAsync(int id, CancellationToken cancellationToken = default);
 }

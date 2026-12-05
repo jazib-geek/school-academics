@@ -201,8 +201,8 @@ export default function GenerateFeePage() {
   const yearOptions = useMemo(() => buildYearOptions(), [])
   const [month, setMonth] = useState(pakistanNow.month)
   const [year, setYear] = useState(() => yearOptions[0] ?? getPakistanDateParts().year)
-  const [mode, setMode] = useState(canAll ? 'all' : 'student')
-  const [studentModalOpen, setStudentModalOpen] = useState(!canAll && canSingle)
+  const [mode, setMode] = useState(canSingle ? 'student' : 'all')
+  const [studentModalOpen, setStudentModalOpen] = useState(Boolean(canSingle))
   const [amountMode, setAmountMode] = useState('tuition')
   const [customAmount, setCustomAmount] = useState('')
   const [selectedStudent, setSelectedStudent] = useState(null)
@@ -274,8 +274,8 @@ export default function GenerateFeePage() {
     setConfirmOpen(false)
     setStudentGeneratedOnce(false)
     resetStudentForm()
-    if (canAll) setMode('all')
-  }, [canAll, isGenerating, resetStudentForm])
+    setMode('student')
+  }, [isGenerating, resetStudentForm])
 
   const openStudentModal = useCallback(() => {
     setMode('student')

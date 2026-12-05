@@ -1,9 +1,11 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using School.API.Services;
 using School.Application.Common;
 using School.Application.DTOs;
 using School.Application.Interfaces;
+using School.Infrastructure.Data;
 
 namespace School.API.Controllers;
 
@@ -12,9 +14,16 @@ namespace School.API.Controllers;
 [Route("api/campus/settings")]
 public class CampusSettingsController : ControllerBase
 {
-    private readonly ICampusSettingsService _settings;
+    private const string SubjectDefinitionPermission = "subject_def";
 
-    public CampusSettingsController(ICampusSettingsService settings) => _settings = settings;
+    private readonly ICampusSettingsService _settings;
+    private readonly AppDbContext _context;
+
+    public CampusSettingsController(ICampusSettingsService settings, AppDbContext context)
+    {
+        _settings = settings;
+        _context = context;
+    }
 
     [HttpGet("classes")]
     public async Task<IActionResult> GetClasses(CancellationToken cancellationToken) =>
@@ -107,6 +116,63 @@ public class CampusSettingsController : ControllerBase
     [HttpPost("degrees/{id:int}/status")]
     public Task<IActionResult> SetDegreeStatus(int id, [FromBody] StatusUpdateDto request, CancellationToken cancellationToken) =>
         ExecuteStatus(() => _settings.SetDegreeStatusAsync(id, request.IsActive, cancellationToken), request.IsActive, "Degree");
+
+    [HttpGet("subjects")]
+    public async Task<IActionResult> GetSubjects(CancellationToken cancellationToken)
+    {
+        var denied = await DenyUnlessSubjectDefinitionAsync(cancellationToken);
+        if (denied != null) return denied;
+        return Ok(ApiResponse<IReadOnlyList<SubjectMasterDto>>.SuccessResponse(await _settings.GetSubjectsAsync(cancellationToken)));
+    }
+
+    [HttpPost("subjects")]
+    public async Task<IActionResult> CreateSubject([FromBody] SubjectMasterUpsertDto request, CancellationToken cancellationToken)
+    {
+        var denied = await DenyUnlessSubjectDefinitionAsync(cancellationToken);
+        if (denied != null) return denied;
+        return await ExecuteCreate(() => _settings.CreateSubjectAsync(request, cancellationToken), "Subject created.");
+    }
+
+    [HttpPost("subjects/{id:int}/update")]
+    public async Task<IActionResult> UpdateSubject(int id, [FromBody] SubjectMasterUpsertDto request, CancellationToken cancellationToken)
+    {
+        var denied = await DenyUnlessSubjectDefinitionAsync(cancellationToken);
+        if (denied != null) return denied;
+        return await ExecuteUpdate(() => _settings.UpdateSubjectAsync(id, request, cancellationToken), "Subject updated.");
+    }
+
+    [HttpPost("subjects/{id:int}/status")]
+    public async Task<IActionResult> SetSubjectStatus(int id, [FromBody] StatusUpdateDto request, CancellationToken cancellationToken)
+    {
+        var denied = await DenyUnlessSubjectDefinitionAsync(cancellationToken);
+        if (denied != null) return denied;
+        return await ExecuteStatus(() => _settings.SetSubjectStatusAsync(id, request.IsActive, cancellationToken), request.IsActive, "Subject");
+    }
+
+    [HttpPost("subjects/{id:int}/delete")]
+    public async Task<IActionResult> DeleteSubject(int id, CancellationToken cancellationToken)
+    {
+        var denied = await DenyUnlessSubjectDefinitionAsync(cancellationToken);
+        if (denied != null) return denied;
+        try
+        {
+            await _settings.DeleteSubjectAsync(id, cancellationToken);
+            return Ok(ApiResponse<object>.SuccessResponse(new { }, "Subject deleted."));
+        }
+        catch (KeyNotFoundException ex) { return NotFound(ApiResponse<object>.FailureResponse(ex.Message)); }
+        catch (InvalidOperationException ex) { return Conflict(ApiResponse<object>.FailureResponse(ex.Message)); }
+    }
+
+    private async Task<IActionResult?> DenyUnlessSubjectDefinitionAsync(CancellationToken cancellationToken)
+    {
+        if (!CampusUserAccess.TryGetCampusUserId(User, out var userId))
+            return Unauthorized();
+
+        if (!await CampusUserAccess.HasPermissionAsync(_context, userId, SubjectDefinitionPermission, cancellationToken))
+            return Forbid();
+
+        return null;
+    }
 
     private async Task<IActionResult> ExecuteCreate<T>(Func<Task<T>> action, string message)
     {

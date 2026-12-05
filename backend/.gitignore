@@ -366,3 +366,8 @@ FodyWeavers.xsd
 **/appsettings.json
 **/appsettings.*.json
 !**/appsettings*.example.json
+
+# Server-managed private data and Firebase Admin credentials
+**/App_Data/**
+**/*firebase-admin*.json
+**/*service-account*.json

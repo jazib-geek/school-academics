@@ -29,3 +29,9 @@ export const getDegrees = async () => unwrap(await api.get(`${BASE}/degrees`)) |
 export const createDegree = async (payload) => unwrap(await api.post(`${BASE}/degrees`, payload))
 export const updateDegree = async (id, payload) => unwrap(await api.post(`${BASE}/degrees/${id}/update`, payload))
 export const setDegreeStatus = async (id, isActive) => api.post(`${BASE}/degrees/${id}/status`, { isActive })
+
+export const getSubjects = async () => unwrap(await api.get(`${BASE}/subjects`)) || []
+export const createSubject = async (payload) => unwrap(await api.post(`${BASE}/subjects`, payload))
+export const updateSubject = async (id, payload) => unwrap(await api.post(`${BASE}/subjects/${id}/update`, payload))
+export const setSubjectStatus = async (id, isActive) => api.post(`${BASE}/subjects/${id}/status`, { isActive })
+export const deleteSubject = async (id) => api.post(`${BASE}/subjects/${id}/delete`)

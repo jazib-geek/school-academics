@@ -25,4 +25,9 @@
     <ProjectReference Include="..\School.Infrastructure\School.Infrastructure.csproj" />
   </ItemGroup>
 
+  <!-- Server credentials are uploaded separately and never enter publish output. -->
+  <ItemGroup>
+    <Content Remove="App_Data\**;**\*firebase-admin*.json;**\*service-account*.json" />
+    <None Remove="App_Data\**;**\*firebase-admin*.json;**\*service-account*.json" />
+  </ItemGroup>
 </Project>

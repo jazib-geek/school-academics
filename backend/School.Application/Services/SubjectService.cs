@@ -19,7 +19,7 @@ public class SubjectService : ISubjectService
     {
         return await _context.SubjectMasters
             .AsNoTracking()
-            .Where(x => x.SubjectName != null && x.SubjectName != "")
+            .Where(x => x.IsActive != false && x.SubjectName != null && x.SubjectName != "")
             .OrderBy(x => x.SubjectName)
             .Select(x => new SubjectLookupDto
             {
@@ -45,6 +45,7 @@ public class SubjectService : ISubjectService
                 x.ClassID != null
                 && x.SubjectID != null
                 && x.Subject != null
+                && x.Subject.IsActive != false
                 && x.Subject.SubjectName != null
                 && x.Subject.SubjectName != "")
             .Select(x => new

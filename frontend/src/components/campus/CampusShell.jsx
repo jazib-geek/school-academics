@@ -218,6 +218,7 @@ export const CAMPUS_SHELL_NAV = [
       { label: 'Exam Mark Sheet', to: '/campus/exams/mark-sheet', permission: 'rpt_exam' },
       { label: 'Exam Analysis', to: '/campus/exams/exam-analysis', permission: 'rpt_exam' },
       { label: 'Exam Types', to: '/campus/exams/types', permission: 'exam_type' },
+      { label: 'Subjects', to: '/campus/settings/subjects', permission: 'subject_def' },
       { label: 'Subjects by Class', to: '/campus/exams/subjects-by-class', permission: 'subject_classwise' },
     ],
   },
@@ -261,6 +262,7 @@ export const CAMPUS_SHELL_NAV = [
       { label: 'All Employees', to: '/campus/employees', permission: 'view_employees' },
       { label: 'Designations', to: '/campus/designations', permission: 'manage_designations' },
       { label: 'Salary Adjustments', to: '/campus/employee-loans', permission: 'manage_employee_loans' },
+      { label: 'Employee Announcements', to: '/campus/employee-announcements', permission: 'manage_employee_announcements' },
       { label: 'Calculate Salary', to: '/campus/employee-salary', permission: 'calculate_employee_salary' },
       { label: 'Live Attendance', to: '/campus/live-attendance', permission: 'view_live_emp_attendance', attendanceType: BIOMETRIC_ATTENDANCE_TYPES.Kiosk },
       {
