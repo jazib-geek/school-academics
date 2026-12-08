@@ -37,6 +37,15 @@ export const addMissingExamEntryStudents = async ({ sectionId, examTypeId }) => 
   return response?.data
 }
 
+export const removeDeactivatedExamEntryStudent = async ({ sectionId, examTypeId, studentId }) => {
+  const response = await api.post('/api/exam/entry/remove-deactivated-student', {
+    sectionId,
+    examTypeId,
+    studentId,
+  })
+  return response?.data
+}
+
 export const updateExamEntryCell = async ({ examId, obtainedMarks }) => {
   const response = await api.post(`/api/exam/entry/cells/${examId}`, { obtainedMarks })
   return response?.data

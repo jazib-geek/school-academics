@@ -1,4 +1,5 @@
 import { Navigate, useLocation } from 'react-router-dom'
+import EmployeeAndroidAppNotice, { isEmployeeWebPortalEnabled } from './employee/EmployeeAndroidAppNotice'
 import { isEmployeeAuthenticated } from '../services/employeeAuthService'
 import { hasAnyEmployeeAppAccess, hasEmployeeAppAccess, isEmployeeCoordinator } from '../services/employeeAppAccess'
 
@@ -9,6 +10,8 @@ import { hasAnyEmployeeAppAccess, hasEmployeeAppAccess, isEmployeeCoordinator } 
  */
 function EmployeeAppAccessRoute({ children, anyOf = [], allOf = [], coordinatorOnly = false }) {
   const location = useLocation()
+
+  if (!isEmployeeWebPortalEnabled()) return <EmployeeAndroidAppNotice />
 
   if (!isEmployeeAuthenticated()) {
     return <Navigate to="/employee/login" replace state={{ from: location }} />

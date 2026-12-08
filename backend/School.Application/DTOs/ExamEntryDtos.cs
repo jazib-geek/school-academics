@@ -35,6 +35,7 @@ public class ExamEntryStudentRowDto
     public int Serial { get; set; }
     public int RegId { get; set; }
     public string? StudentName { get; set; }
+    public bool IsDeactivated { get; set; }
     public string? AttendanceRatio { get; set; }
     public int TotalObtained { get; set; }
     public List<ExamEntryCellDto> Cells { get; set; } = new();
@@ -52,6 +53,13 @@ public class LoadExamEntryMatrixRequestDto
 {
     public int SectionId { get; set; }
     public int ExamTypeId { get; set; }
+}
+
+public class RemoveDeactivatedExamEntryStudentRequestDto
+{
+    public int SectionId { get; set; }
+    public int ExamTypeId { get; set; }
+    public int StudentId { get; set; }
 }
 
 public class UpdateExamEntryCellRequestDto

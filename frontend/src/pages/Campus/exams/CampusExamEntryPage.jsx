@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router-dom'
 import Select from 'react-select'
 import { toast } from 'sonner'
 import CampusShell from '../../../components/campus/CampusShell.jsx'
+import ConfirmDialog from '../../../components/campus/ConfirmDialog.jsx'
 import { getClasses } from '../../../services/classService'
 import { hasCampusPermission } from '../../../services/authService'
 import {
@@ -13,6 +14,7 @@ import {
   getAvailableExamEntrySubjects,
   getExamTypes,
   loadExamEntryMatrix,
+  removeDeactivatedExamEntryStudent,
   updateExamEntryAttendance,
   updateExamEntryCell,
   updateExamEntrySubjectMarks,
@@ -369,6 +371,8 @@ export default function CampusExamEntryPage() {
     markStempAsGrade: true,
   })
   const [resultStudent, setResultStudent] = useState(null)
+  const [studentToRemove, setStudentToRemove] = useState(null)
+  const [isRemovingStudent, setIsRemovingStudent] = useState(false)
   const [attendanceDigitsBeforeSlash, setAttendanceDigitsBeforeSlash] = useState(2)
   const inputRefs = useRef({})
   const autoLoadFromParamsRef = useRef(false)
@@ -734,6 +738,37 @@ export default function CampusExamEntryPage() {
     }
   }
 
+  const onStudentNameClick = (student) => {
+    if (student.isDeactivated) {
+      if (!canChangeExamMarks) {
+        toast.error("You don't have access to change exam marks.")
+        return
+      }
+      setStudentToRemove(student)
+      return
+    }
+    setResultStudent(student)
+  }
+
+  const confirmRemoveDeactivatedStudent = async () => {
+    if (!studentToRemove) return
+    try {
+      setIsRemovingStudent(true)
+      const data = await removeDeactivatedExamEntryStudent({
+        sectionId: parsedSectionId,
+        examTypeId: parsedExamTypeId,
+        studentId: studentToRemove.regId,
+      })
+      replaceMatrix(data)
+      setStudentToRemove(null)
+      toast.success('Removed from this exam.')
+    } catch (error) {
+      toast.error(error?.response?.data?.message || 'Unable to remove this student from the exam.')
+    } finally {
+      setIsRemovingStudent(false)
+    }
+  }
+
   return (
     <CampusShell headerContext="Exam entry" asideClassName="no-print" headerClassName="no-print">
       <div className="exam-entry-screen space-y-4 p-4 pt-[4.25rem] md:p-6 md:pt-[4.5rem]">
@@ -996,11 +1031,15 @@ export default function CampusExamEntryPage() {
                   <tr key={student.regId} className="odd:bg-white even:bg-slate-50">
                     <td className="sticky left-0 z-10 border border-slate-200 bg-inherit px-1 py-1">{student.serial}</td>
                     <td className="sticky left-8 z-10 border border-slate-200 bg-inherit px-1 py-1">{student.regId}</td>
-                    <td className="sticky left-20 z-10 max-w-48 truncate border border-slate-200 bg-inherit px-1.5 py-1 font-medium text-[#294a91] shadow-[6px_0_10px_-10px_rgba(15,23,42,0.8)]" title={student.studentName}>
+                    <td className="sticky left-20 z-10 max-w-48 truncate border border-slate-200 bg-inherit px-1.5 py-1 font-medium shadow-[6px_0_10px_-10px_rgba(15,23,42,0.8)]" title={student.isDeactivated ? `${student.studentName} is deactivated. Click to remove from this exam.` : student.studentName}>
                       <button
                         type="button"
-                        onClick={() => setResultStudent(student)}
-                        className="max-w-full truncate text-left font-semibold text-[#294a91] hover:text-[var(--campus-primary)] hover:underline"
+                        onClick={() => onStudentNameClick(student)}
+                        className={`max-w-full truncate text-left font-semibold hover:underline ${
+                          student.isDeactivated
+                            ? 'text-red-600 hover:text-red-700'
+                            : 'text-[#294a91] hover:text-[var(--campus-primary)]'
+                        }`}
                       >
                         {student.studentName}
                       </button>
@@ -1131,9 +1170,26 @@ export default function CampusExamEntryPage() {
         onClose={() => setIsNoMissingStudentsAlertOpen(false)}
       />
 
+      <ConfirmDialog
+        open={Boolean(studentToRemove)}
+        title="Remove from this exam"
+        description={
+          studentToRemove
+            ? `Remove ${studentToRemove.studentName || 'this student'} from this exam only? Their marks for this exam will be deleted. The student record stays.`
+            : ''
+        }
+        confirmLabel="Remove"
+        busy={isRemovingStudent}
+        confirmClass="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+        onCancel={() => {
+          if (!isRemovingStudent) setStudentToRemove(null)
+        }}
+        onConfirm={confirmRemoveDeactivatedStudent}
+      />
+
       {isMarkSheetOpen ? (
-        <div className="exam-mark-sheet-modal fixed inset-0 z-[75] bg-slate-950/55 p-3 backdrop-blur-sm">
-          <div className="h-full w-full overflow-y-auto rounded-2xl bg-slate-100 shadow-2xl">
+        <div className="exam-mark-sheet-modal fixed inset-0 z-[75] bg-slate-950/55 p-3">
+          <div className="exam-mark-sheet-modal-panel h-full w-full overflow-y-auto rounded-2xl bg-slate-100 shadow-2xl">
             <CampusExamMarkSheetPage
               embedded
               autoLoad

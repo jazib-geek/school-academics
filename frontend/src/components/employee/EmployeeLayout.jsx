@@ -47,6 +47,7 @@ import EmployeeBottomNavSubmenu from './EmployeeBottomNavSubmenu'
 import { useEmployeeDismissKeyboard } from './EmployeeSelect'
 import CampusNotificationsDrawer from '../campus/CampusNotificationsDrawer'
 import { useEmployeeNotifications } from '../../hooks/useEmployeeNotifications'
+import EmployeeAndroidAppNotice, { isEmployeeWebPortalEnabled } from './EmployeeAndroidAppNotice'
 import './employeeTheme.css'
 
 const emptyPasswordForm = () => ({
@@ -55,7 +56,7 @@ const emptyPasswordForm = () => ({
   confirmPassword: '',
 })
 
-function EmployeeLayout({
+function EmployeePortalLayout({
   title,
   subtitle,
   children,
@@ -750,6 +751,11 @@ function EmployeeLayout({
       />
     </div>
   )
+}
+
+function EmployeeLayout(props) {
+  if (!isEmployeeWebPortalEnabled()) return <EmployeeAndroidAppNotice />
+  return <EmployeePortalLayout {...props} />
 }
 
 export default EmployeeLayout

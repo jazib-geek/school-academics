@@ -30,6 +30,11 @@ public interface IExamService
         int sectionId,
         int examTypeId);
 
+    Task<ExamEntryMatrixDto?> RemoveDeactivatedExamEntryStudentAsync(
+        int sectionId,
+        int examTypeId,
+        int studentId);
+
     Task<ExamEntryCellDto?> UpdateExamEntryCellAsync(
         int examId,
         int? obtainedMarks);

@@ -121,6 +121,32 @@ public class ExamController : ControllerBase
         return Ok(matrix);
     }
 
+    [HttpPost("entry/remove-deactivated-student")]
+    public async Task<IActionResult> RemoveDeactivatedExamEntryStudent(
+        [FromBody] RemoveDeactivatedExamEntryStudentRequestDto request)
+    {
+        try
+        {
+            var matrix = await _examService.RemoveDeactivatedExamEntryStudentAsync(
+                request.SectionId,
+                request.ExamTypeId,
+                request.StudentId);
+
+            if (matrix == null)
+                return NotFound(new { message = "Class or exam type was not found." });
+
+            return Ok(matrix);
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { message = ex.Message });
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
     /// <summary>POST is offered in addition to PUT: some hosts/WAFs return 403 + HTML for PUT while POST succeeds.</summary>
     [HttpPost("entry/cells/{examId:int}")]
     [HttpPut("entry/cells/{examId:int}")]

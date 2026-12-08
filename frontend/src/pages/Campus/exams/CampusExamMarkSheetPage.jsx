@@ -33,30 +33,51 @@ const PRINT_STYLES = `
       font-family: Arial, Helvetica, sans-serif !important;
       -webkit-print-color-adjust: exact !important;
       print-color-adjust: exact !important;
+      -webkit-backdrop-filter: none !important;
+      backdrop-filter: none !important;
+      box-shadow: none !important;
+      filter: none !important;
     }
-    html, body, #root { background: #fff !important; margin: 0 !important; padding: 0 !important; }
+    html, body, #root, main, .min-h-screen,
+    .overflow-hidden, .overflow-x-hidden, .overflow-y-auto, .overflow-x-auto {
+      background: #fff !important;
+      overflow: visible !important;
+      height: auto !important;
+      max-height: none !important;
+      min-height: 0 !important;
+    }
+    html, body, #root { margin: 0 !important; padding: 0 !important; }
     .print-page-root, .print-main-wrap, .print-content-wrap { background: #fff !important; }
-    .no-print { display: none !important; }
+    .no-print {
+      display: none !important;
+      transform: none !important;
+      filter: none !important;
+      -webkit-backdrop-filter: none !important;
+      backdrop-filter: none !important;
+    }
     .print-main-wrap { min-height: auto !important; }
     .print-content-wrap { padding: 0 !important; margin: 0 !important; max-width: none !important; }
     body.printing-exam-mark-sheet .exam-entry-screen,
     body.printing-exam-mark-sheet .print-main-wrap > aside {
       display: none !important;
     }
-    body.printing-exam-mark-sheet .exam-mark-sheet-modal {
+    .exam-mark-sheet-modal,
+    .exam-mark-sheet-modal-panel {
       position: static !important;
       inset: auto !important;
       z-index: auto !important;
-      padding: 0 !important;
-      background: #fff !important;
-      backdrop-filter: none !important;
-    }
-    body.printing-exam-mark-sheet .exam-mark-sheet-modal > div {
       height: auto !important;
+      min-height: 0 !important;
+      max-height: none !important;
       overflow: visible !important;
-      border-radius: 0 !important;
+      padding: 0 !important;
+      margin: 0 !important;
       background: #fff !important;
+      border-radius: 0 !important;
       box-shadow: none !important;
+      filter: none !important;
+      -webkit-backdrop-filter: none !important;
+      backdrop-filter: none !important;
     }
     body.printing-exam-mark-sheet .exam-mark-sheet-print-root {
       position: static !important;
@@ -422,6 +443,7 @@ export default function CampusExamMarkSheetPage({
   }
 
   const onPrint = () => {
+    document.body.classList.add('printing-exam-mark-sheet')
     window.print()
   }
 

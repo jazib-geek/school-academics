@@ -1,10 +1,16 @@
 import { useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
+import EmployeeAndroidAppNotice, { isEmployeeWebPortalEnabled } from '../../components/employee/EmployeeAndroidAppNotice'
 import { employeeLoginWithCampus } from '../../services/employeeAuthService'
 import { getAppCampusOptions } from '../../constants/branding'
 import { resolveLoginPageLogoSrc } from '../../utils/campusBranding'
 
 function EmployeeLoginPage() {
+  if (!isEmployeeWebPortalEnabled()) return <EmployeeAndroidAppNotice />
+  return <EmployeeLoginForm />
+}
+
+function EmployeeLoginForm() {
   const campusOptions = getAppCampusOptions()
 
   const savedCampus = localStorage.getItem('employeeCampus') || ''

@@ -262,6 +262,50 @@ public class ExamService : IExamService
         return await BuildExamEntryMatrixAsync(sectionId, examTypeId);
     }
 
+    public async Task<ExamEntryMatrixDto?> RemoveDeactivatedExamEntryStudentAsync(
+        int sectionId,
+        int examTypeId,
+        int studentId)
+    {
+        if (!await ExamEntryScopeExistsAsync(sectionId, examTypeId))
+            return null;
+
+        var student = await _context.Students
+            .AsNoTracking()
+            .Where(x => x.Reg_Id == studentId)
+            .Select(x => new { x.Reg_Id, x.IsActive })
+            .FirstOrDefaultAsync();
+
+        if (student == null)
+            throw new KeyNotFoundException("Student was not found.");
+
+        if (student.IsActive != false)
+            throw new ArgumentException("This student is still active and stays on this exam.");
+
+        var rows = await _context.Exams
+            .Where(x =>
+                x.ClassID == sectionId &&
+                x.ExamTypeID == examTypeId &&
+                x.StudentID == studentId)
+            .ToListAsync();
+
+        if (rows.Count == 0)
+            return await BuildExamEntryMatrixAsync(sectionId, examTypeId);
+
+        var examIds = rows.Select(x => x.ID).ToList();
+        await using var transaction = await _context.Database.BeginTransactionAsync();
+
+        await _context.ExamSubjectComponentMarks
+            .Where(x => examIds.Contains(x.ExamID))
+            .ExecuteDeleteAsync();
+
+        _context.Exams.RemoveRange(rows);
+        await _context.SaveChangesAsync();
+        await transaction.CommitAsync();
+
+        return await BuildExamEntryMatrixAsync(sectionId, examTypeId);
+    }
+
     public async Task<ExamEntryCellDto?> UpdateExamEntryCellAsync(
         int examId,
         int? obtainedMarks)
@@ -2057,6 +2101,7 @@ public class ExamService : IExamService
                 Serial = serial++,
                 RegId = studentId,
                 StudentName = student?.FullName ?? $"Student {studentId}",
+                IsDeactivated = student?.IsActive == false,
                 AttendanceRatio = studentExams
                     .Select(x => x.AttendanceRatio)
                     .FirstOrDefault(x => !string.IsNullOrWhiteSpace(x)),
