@@ -70,6 +70,10 @@ export const EXAM_REPORT_PRINT_CSS = `
   font-size: 10px !important;
   line-height: 1.15 !important;
   text-align: center;
+  white-space: nowrap !important;
+  overflow-wrap: normal !important;
+  word-wrap: normal !important;
+  word-break: normal !important;
 }
 .exam-ap-dossier-label { font-size: 11px !important; text-align: left !important; }
 .exam-ap-no-right { border-right: none !important; }

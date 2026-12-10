@@ -75,9 +75,9 @@ function AcademicProgressCard({ card, isLast }) {
         <table className="legacy-print-table">
           <colgroup>
             <col style={{ width: '4%' }} />
-            <col style={{ width: '28%' }} />
+            <col style={{ width: '34%' }} />
             {examTypes.flatMap((examType) => {
-              const width = `${68 / Math.max(examTypes.length * 2, 1)}%`
+              const width = `${62 / Math.max(examTypes.length * 2, 1)}%`
               return [
                 <col key={`${examType.examTypeId}-tot`} style={{ width }} />,
                 <col key={`${examType.examTypeId}-obt`} style={{ width }} />,
@@ -167,10 +167,10 @@ function AcademicProgressCard({ card, isLast }) {
                 <i className="exam-ap-dossier-title">Personal Dossier</i>
                 <table className="legacy-print-table exam-ap-dossier-grid">
                   <colgroup>
-                    <col style={{ width: '34%' }} />
-                    <col style={{ width: '22%' }} />
-                    <col style={{ width: '16%' }} />
-                    <col style={{ width: '28%' }} />
+                    <col style={{ width: '40%' }} />
+                    <col style={{ width: '20%' }} />
+                    <col style={{ width: '14%' }} />
+                    <col style={{ width: '26%' }} />
                   </colgroup>
                   <tbody>
                     <tr>
