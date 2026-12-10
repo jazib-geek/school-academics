@@ -111,13 +111,13 @@ const PRINT_STYLES = `
     .exam-sheet-header-left,
     .exam-sheet-header-right,
     .exam-sheet-printed-at {
-      font-size: 12px !important;
+      font-size: 15px !important;
       font-weight: 400 !important;
       color: #000 !important;
     }
     .exam-sheet-header-left { text-align: left !important; }
     .exam-sheet-title {
-      font-size: 12px !important;
+      font-size: 15px !important;
       font-weight: 400 !important;
       color: #000 !important;
       letter-spacing: normal !important;
@@ -125,24 +125,24 @@ const PRINT_STYLES = `
     }
     .exam-sheet-header-center { text-align: center !important; }
     .exam-sheet-school-name {
-      font-size: 20px !important;
+      font-size: 23px !important;
       font-weight: 700 !important;
       color: #000 !important;
       text-transform: uppercase !important;
     }
     .exam-sheet-campus-name {
-      font-size: 16px !important;
+      font-size: 19px !important;
       font-weight: 700 !important;
       color: #000 !important;
     }
-    .exam-sheet-header-right { text-align: center !important; font-size: 14px !important; }
+    .exam-sheet-header-right { text-align: center !important; font-size: 17px !important; }
     .print-sheet-table {
       width: 100% !important;
       max-width: 100% !important;
       border-collapse: collapse !important;
       border: 1px solid #000 !important;
       table-layout: fixed !important;
-      font-size: 10px !important;
+      font-size: 13px !important;
       color: #000 !important;
       page-break-inside: auto !important;
     }
@@ -159,8 +159,8 @@ const PRINT_STYLES = `
     .print-sheet-table th,
     .print-sheet-table td {
       border: 1px solid #000 !important;
-      padding: 2px 1px !important;
-      line-height: 1.15 !important;
+      padding: 2px 2px !important;
+      line-height: 1.2 !important;
       color: #000 !important;
       background: #fff !important;
       min-width: 0 !important;
@@ -168,24 +168,24 @@ const PRINT_STYLES = `
       word-wrap: break-word !important;
     }
     .print-sheet-table .exam-sheet-pct-sign {
-      font-size: 8px !important;
+      font-size: 11px !important;
     }
     .print-sheet-table .exam-sheet-remarks-col {
-      font-size: 9px !important;
-      padding-left: 5px !important;
+      font-size: 13px !important;
+      padding-left: 4px !important;
       padding-right: 2px !important;
       text-align: left !important;
     }
-    .print-sheet-table col.exam-sheet-col-serial { width: 2.2%; }
-    .print-sheet-table col.exam-sheet-col-reg { width: 4%; }
-    .print-sheet-table col.exam-sheet-col-name { width: 18%; }
-    .print-sheet-table col.exam-sheet-col-subject { width: 3.2%; }
-    .print-sheet-table col.exam-sheet-col-attendance { width: 5%; }
+    .print-sheet-table col.exam-sheet-col-serial { width: 2.4%; }
+    .print-sheet-table col.exam-sheet-col-reg { width: 5%; }
+    .print-sheet-table col.exam-sheet-col-name { width: 17.8%; }
+    .print-sheet-table col.exam-sheet-col-subject { width: 3.8%; }
+    .print-sheet-table col.exam-sheet-col-attendance { width: 6.4%; }
     .print-sheet-table col.exam-sheet-col-total { width: 3.5%; }
-    .print-sheet-table col.exam-sheet-col-position { width: 4%; }
-    .print-sheet-table col.exam-sheet-col-pct { width: 4.5%; }
-    .print-sheet-table col.exam-sheet-col-grade { width: 3.5%; }
-    .print-sheet-table col.exam-sheet-col-remarks { width: 8%; }
+    .print-sheet-table col.exam-sheet-col-position { width: 4.7%; }
+    .print-sheet-table col.exam-sheet-col-pct { width: 6.5%; }
+    .print-sheet-table col.exam-sheet-col-grade { width: 3.9%; }
+    .print-sheet-table col.exam-sheet-col-remarks { width: 8.2%; }
     .print-sheet-table .exam-sheet-student-name-col {
       text-align: left !important;
       white-space: normal !important;
@@ -197,16 +197,23 @@ const PRINT_STYLES = `
     }
     .print-sheet-table thead th.exam-sheet-student-name-col {
       white-space: nowrap !important;
-      font-size: 9px !important;
+      font-size: 13px !important;
     }
     .print-sheet-table thead th {
       font-weight: 400 !important;
+      font-size: 12px !important;
       text-align: center !important;
+      white-space: normal !important;
+      line-height: 1.1 !important;
     }
-    .print-sheet-table thead th.reg-no-head { font-size: 10px !important; }
+    .print-sheet-table thead th.reg-no-head { font-size: 13px !important; white-space: normal !important; }
+    .print-sheet-table thead th.exam-sheet-subject-col { white-space: normal !important; }
     .print-sheet-table thead th.exam-sheet-student-name-col,
     .print-sheet-table tbody td.exam-sheet-student-name-col { text-align: left !important; }
     .print-sheet-table tbody td:nth-child(2) { text-align: center !important; }
+    .print-sheet-table tbody td:not([colspan]) { white-space: nowrap !important; }
+    .print-sheet-table tbody td.exam-sheet-student-name-col,
+    .print-sheet-table tbody td.exam-sheet-remarks-col { white-space: normal !important; }
     .print-sheet-table .config-row td,
     .print-sheet-table .avg-row td { font-weight: 400 !important; }
     .print-sheet-table .config-row td[colspan="3"],
@@ -654,7 +661,7 @@ export default function CampusExamMarkSheetPage({
                     {sheet.subjects.map((subject) => (
                       <th
                         key={subject.subjectId}
-                        className="px-2 py-2 text-center font-semibold whitespace-nowrap"
+                        className="exam-sheet-subject-col px-2 py-2 text-center font-semibold whitespace-nowrap"
                         title={subject.subjectName}
                       >
                         {subject.shortName || subject.subjectName}
