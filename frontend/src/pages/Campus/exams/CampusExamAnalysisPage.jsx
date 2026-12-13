@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { BookOpen, FileBarChart2, LayoutGrid, Loader2, Printer, Search, UserRound } from 'lucide-react'
+import { BookOpen, Building2, FileBarChart2, LayoutGrid, Loader2, Printer, Search, UserRound } from 'lucide-react'
 import Select from 'react-select'
 import CampusShell from '../../../components/campus/CampusShell.jsx'
 import { getCampusPrintMeta } from '../../../utils/campusProfile'
@@ -12,6 +12,7 @@ import {
   getSubjectExamAnalysis,
 } from '../../../services/examService'
 import { getBulkEditStudents } from '../../../services/studentService'
+import InterBranchExamReport from './InterBranchExamReport.jsx'
 
 const selectStyles = {
   control: (base, state) => ({
@@ -42,6 +43,12 @@ const TABS = [
     label: 'Overall',
     description: 'Subjects as rows, class percentage for each exam type',
     icon: LayoutGrid,
+  },
+  {
+    id: 'interbranch',
+    label: 'Inter-branch',
+    description: 'Top students across up to five campuses',
+    icon: Building2,
   },
 ]
 
@@ -266,7 +273,8 @@ export default function CampusExamAnalysisPage() {
   const [isSubjectsLoading, setIsSubjectsLoading] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
 
-  const sheet = mode === 'student' ? studentSheet : mode === 'subject' ? subjectSheet : overallSheet
+  const isInterBranch = mode === 'interbranch'
+  const sheet = mode === 'student' ? studentSheet : mode === 'subject' ? subjectSheet : mode === 'overall' ? overallSheet : null
   const error = mode === 'student' ? studentError : mode === 'subject' ? subjectError : overallError
   const hasLoaded = mode === 'student' ? studentHasLoaded : mode === 'subject' ? subjectHasLoaded : overallHasLoaded
 
@@ -560,7 +568,7 @@ export default function CampusExamAnalysisPage() {
                 <div>
                   <h1 className="text-2xl font-bold text-slate-800">Exam Analysis</h1>
                   <p className="text-sm text-slate-500">
-                    Compare marks across selected exam types, student wise, subject wise, or overall.
+                    Compare marks across selected exam types, student wise, subject wise, overall, or across campuses.
                   </p>
                 </div>
               </div>
@@ -576,7 +584,7 @@ export default function CampusExamAnalysisPage() {
               ) : null}
             </div>
 
-            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1">
+            <div className="inline-flex max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-1">
               {TABS.map((tab) => {
                 const Icon = tab.icon
                 const active = mode === tab.id
@@ -586,7 +594,7 @@ export default function CampusExamAnalysisPage() {
                     type="button"
                     title={tab.description}
                     onClick={() => setMode(tab.id)}
-                    className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition ${
+                    className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3.5 py-2 text-sm font-semibold transition ${
                       active
                         ? 'bg-[var(--campus-primary)] text-white shadow-sm'
                         : 'text-slate-600 hover:bg-white hover:text-slate-900'
@@ -599,6 +607,8 @@ export default function CampusExamAnalysisPage() {
               })}
             </div>
 
+            {isInterBranch ? null : (
+            <>
             <div className="grid gap-3 md:grid-cols-12 md:items-end">
               <label className={mode === 'overall' ? 'md:col-span-5' : 'md:col-span-3'}>
                 <span className="mb-1 block text-sm font-medium text-slate-700">Class</span>
@@ -728,8 +738,14 @@ export default function CampusExamAnalysisPage() {
                       : 'Select a class and exam types, then load the sheet.'}
               </div>
             ) : null}
+            </>
+            )}
           </form>
         </div>
+
+        {isInterBranch ? (
+          <InterBranchExamReport schoolName={schoolName} logoSrc={logoSrc} onPrint={onPrint} />
+        ) : null}
 
         {!isLoading && mode === 'student' && studentSheet ? (
           <div className="print-area overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">

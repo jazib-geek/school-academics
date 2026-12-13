@@ -1021,6 +1021,31 @@ public class ExamService : IExamService
         };
     }
 
+    public async Task<AcademicProgressSubjectFlagsDto> GetSectionSubjectFlagsAsync(
+        int sectionId,
+        IReadOnlyCollection<int> examTypeIds)
+    {
+        if (sectionId <= 0 || examTypeIds.Count == 0)
+            return new AcademicProgressSubjectFlagsDto();
+
+        var specialSubjects = await GetSpecialSubjectIdsAsync();
+        var subjectIds = await _context.Exams
+            .AsNoTracking()
+            .Where(x =>
+                x.ClassID == sectionId &&
+                x.SubjectID != null &&
+                examTypeIds.Contains(x.ExamTypeID ?? 0))
+            .Select(x => x.SubjectID!.Value)
+            .Distinct()
+            .ToListAsync();
+
+        return new AcademicProgressSubjectFlagsDto
+        {
+            HasDrawing = subjectIds.Any(id => specialSubjects.IsDrawing(id)),
+            HasStemp = subjectIds.Any(id => specialSubjects.IsStemp(id))
+        };
+    }
+
     public async Task<ExamTopPositionsDto?> GetTopPositionsAsync(
         int examTypeId,
         int n,

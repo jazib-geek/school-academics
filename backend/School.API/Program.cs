@@ -192,6 +192,7 @@ builder.Services.AddScoped<IAccountSummaryService, AccountSummaryService>();
 builder.Services.AddScoped<IDayClosingService, DayClosingService>();
 builder.Services.AddScoped<IRoyaltyShareService, RoyaltyShareService>();
 builder.Services.AddScoped<IExamService, ExamService>();
+builder.Services.AddScoped<IInterBranchExamService, InterBranchExamService>();
 builder.Services.AddScoped<ISmartExamReportService, SmartExamReportService>();
 
 builder.Services.AddSingleton<IObjectStorageService, B2ObjectStorageService>();
