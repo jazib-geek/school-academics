@@ -152,6 +152,7 @@ export const CAMPUS_SHELL_NAV = [
     iconClass: 'text-amber-300',
     children: [
       { label: 'Fee Dashboard', to: '/campus/fee/dashboard', permission: 'view_fee_dashboard' },
+      { label: 'Fee Followup', to: '/campus/fee/followup', permission: 'manage_fee_followup' },
       {
         label: 'Generate Fee',
         to: '/campus/fee/generate',

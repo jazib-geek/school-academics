@@ -201,6 +201,8 @@ public static class PermissionCatalog
         Add("generate_fee_custom_amount", "Generate Fee Custom Amount", "Fee");
         Add("manage_employee_announcements", "Manage Employee Announcements", "Employee");
 
+        Add("manage_fee_followup", "Fee Followup", "Fee");
+
         return items
             .Select((item, index) => new Permission
             {

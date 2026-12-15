@@ -4,6 +4,7 @@ namespace School.Application.Academics;
 
 public static class QuestionStructureCatalog
 {
+    public const string ProfileLanguage = "language";
     public const string ProfileStandard = "standard";
     public const string ProfileEnglish = "english";
     public const string ProfileUrdu = "urdu";
@@ -29,11 +30,17 @@ public static class QuestionStructureCatalog
 
     private static readonly HashSet<string> Profiles = new(StringComparer.OrdinalIgnoreCase)
     {
-        ProfileStandard, ProfileEnglish, ProfileUrdu
+        ProfileStandard, ProfileEnglish, ProfileUrdu, ProfileLanguage
     };
 
     private static readonly Dictionary<string, string[]> KindsByProfile = new(StringComparer.OrdinalIgnoreCase)
     {
+        [ProfileLanguage] =
+        [
+            KindChoiceSet, "parts-of-speech", "essay", "story", KindLettersApplications,
+            KindPassageSet, "translation-sentences", "translation-paragraph", "voice-change",
+            "direct-indirect", "word-pairs", "writing-alternatives", "custom-prompt"
+        ],
         [ProfileEnglish] =
         [
             KindChoiceSet, KindVerbs, KindSpelling, KindSynonymsAntonyms, KindGrammar,
@@ -64,6 +71,16 @@ public static class QuestionStructureCatalog
 
     private static readonly Dictionary<string, string> HeadingDefaults = new(StringComparer.OrdinalIgnoreCase)
     {
+        ["parts-of-speech"] = "Choose the correct part of speech.",
+        ["essay"] = "Write an essay on the following topic.",
+        ["story"] = "Write a story with the following moral.",
+        ["translation-sentences"] = "Translate the following sentences into English.",
+        ["translation-paragraph"] = "Translate the following paragraph into English.",
+        ["voice-change"] = "Change the voice of the following.",
+        ["direct-indirect"] = "Change the following into direct / indirect speech.",
+        ["word-pairs"] = "Use the following pairs of words in sentences.",
+        ["writing-alternatives"] = "Attempt one of the following.",
+        ["custom-prompt"] = "Answer the following.",
         [KindChoiceSet] = "Choose the correct option.",
         [KindVerbs] = "Choose the correct form of the verb.",
         [KindSpelling] = "Choose the correct spelling.",
@@ -219,17 +236,18 @@ public static class QuestionStructureCatalog
 
     private static readonly HashSet<string> ChoiceBodyKinds = new(StringComparer.OrdinalIgnoreCase)
     {
-        KindChoiceSet, KindVerbs, KindSpelling, KindSynonymsAntonyms, KindGrammar
+        KindChoiceSet, KindVerbs, KindSpelling, KindSynonymsAntonyms, KindGrammar, "parts-of-speech"
     };
 
     private static readonly HashSet<string> LineBodyKinds = new(StringComparer.OrdinalIgnoreCase)
     {
-        KindQuestionAnswer, KindSummary, KindWordsPhrasesIdioms, KindLettersApplications
+        KindQuestionAnswer, KindSummary, KindWordsPhrasesIdioms, KindLettersApplications,
+        "essay", "story", "translation-sentences", "voice-change", "direct-indirect", "writing-alternatives"
     };
 
     public static readonly string[] ObjectiveKinds =
     [
-        KindChoiceSet, KindVerbs, KindSpelling, KindSynonymsAntonyms, KindGrammar, KindSpellingTable
+        KindChoiceSet, KindVerbs, KindSpelling, KindSynonymsAntonyms, KindGrammar, KindSpellingTable, "parts-of-speech"
     ];
 
     public static bool IsChoiceBodyKind(string? kind) =>
@@ -299,6 +317,8 @@ public static class QuestionStructureCatalog
                     ? null
                     : "Add a passage or a question.",
                 KindPrompt => null,
+                "translation-paragraph" or "custom-prompt" => Text(root, "note").Length > 0 ? null : "Enter the question content.",
+                "word-pairs" => RequireItems(root, "pairs", static pair => Text(pair, "left").Length > 0 && Text(pair, "right").Length > 0),
                 KindVerseSet => HasLineOrQuestion(root)
                     ? null
                     : "Add a verse line or a question.",

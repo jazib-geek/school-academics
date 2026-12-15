@@ -34,9 +34,9 @@ export const deleteAcademicSubject = async (id) => {
   await academicApi.post(`/api/academics/subjects/${id}/delete`)
 }
 
-export const getQuestionCatalog = async (chapterId) => {
+export const getQuestionCatalog = async (chapterId, scope = {}) => {
   const response = await academicApi.get('/api/academics/questioncatalog', {
-    params: chapterId ? { chapterId } : undefined,
+    params: { ...scope, ...(chapterId ? { chapterId } : {}) },
   })
   return response?.data?.data || []
 }

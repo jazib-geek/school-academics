@@ -36,7 +36,7 @@ function AcademicChaptersPage() {
     [classes],
   )
   const subjectOptions = useMemo(
-    () => subjects.map((item) => ({ value: item.id, label: item.subjectName })),
+    () => subjects.filter((item) => !item.isChapterIndependent).map((item) => ({ value: item.id, label: item.subjectName })),
     [subjects],
   )
 

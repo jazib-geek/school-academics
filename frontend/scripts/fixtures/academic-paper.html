@@ -1,0 +1,19 @@
+<!doctype html>
+    <html><head><meta charset="UTF-8"/><title>English B sample paper</title></head><body>
+    <div id="root"></div><script type="module" src="/@vite/client"></script>
+    <script type="module">
+    import React from 'react';
+    import { createRoot } from 'react-dom/client';
+    import Block from '/src/pages/Academics/exams/LanguageExamPaperBlock.jsx';
+    import '/src/index.css';
+    const blocks = [
+      ['writing-alternatives', 'Attempt one of the following.', {lines: ['Write a letter congratulating your sister on her success.', 'Write a story with the moral “Pride hath a fall.”', 'Write an application to your headmaster for leave.'], modelAnswer: 'DO NOT PRINT THIS MODEL ANSWER'}],
+      ['passage-set', 'Read the passage and answer the questions.', {passages:[{text:'Once a stag was drinking at a stream. He saw his reflection in the water.'}], questions:[{text:'What was the stag doing?'},{text:'What did he see in the water?'}]}],
+      ['translation-sentences', 'Translate the following sentences into English.', {lines:['پاکستان میرا وطن ہے۔','ہم مسلمان ہیں۔']}],
+      ['voice-change', 'Change the voice of the following.', {lines:['The driver opened the door of the car.','She bought five video films.']}],
+      ['word-pairs', 'Use these pairs of words in sentences.', {pairs:[{left:'Accept',right:'Except'},{left:'Their',right:'There'}]}],
+    ];
+    createRoot(document.getElementById('root')).render(React.createElement('main',{style:{maxWidth:800,margin:'24px auto',padding:24}},
+      React.createElement('h1',null,'Nine — English B'),
+      ...blocks.map(([kind,heading,body],i)=>React.createElement(Block,{key:kind,kind,descriptionText:heading,bodyJson:JSON.stringify(body),marks:10,questionNumber:i+1,preserveStoredMarks:true}))))
+    </script></body></html>

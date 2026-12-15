@@ -15,6 +15,7 @@ public class AppDbContext : DbContext
     public DbSet<StudentFamilyDetail> StudentFamilyDetails => Set<StudentFamilyDetail>();
 
     public DbSet<Student> Students => Set<Student>();
+    public DbSet<FeeFollowup> FeeFollowups => Set<FeeFollowup>();
     public DbSet<Section> Sections => Set<Section>();
     public DbSet<FeeAndFundCollection> FeeAndFundCollections => Set<FeeAndFundCollection>();
     public DbSet<FundType> FundTypes { get; set; }
@@ -1195,6 +1196,7 @@ public class AppDbContext : DbContext
         modelBuilder.ApplyConfiguration(new StudentShortLeaveConfiguration());
         modelBuilder.ApplyConfiguration(new StudentShortLeaveStudentConfiguration());
         modelBuilder.ApplyConfiguration(new UserReminderConfiguration());
+        modelBuilder.ApplyConfiguration(new FeeFollowupConfiguration());
         modelBuilder.ApplyConfiguration(new ChatMessageConfiguration());
         modelBuilder.ApplyConfiguration(new ChatReactionConfiguration());
         modelBuilder.ApplyConfiguration(new EmployeeAttendanceChangeRequestConfiguration());

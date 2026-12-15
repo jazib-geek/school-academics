@@ -19,7 +19,7 @@ function AcademicSubjectsPage() {
   const [deletingId, setDeletingId] = useState(null)
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [error, setError] = useState('')
-  const [form, setForm] = useState({ id: '', subjectName: '' })
+  const [form, setForm] = useState({ id: '', subjectName: '', isChapterIndependent: false, catalogProfile: 'standard' })
   const [pendingDelete, setPendingDelete] = useState(null)
   const [headingsSubject, setHeadingsSubject] = useState(null)
   const [headingDraft, setHeadingDraft] = useState({})
@@ -51,10 +51,12 @@ function AcademicSubjectsPage() {
       await upsertAcademicSubject({
         id: form.id ? Number(form.id) : undefined,
         subjectName: form.subjectName,
+        isChapterIndependent: form.isChapterIndependent,
+        catalogProfile: form.catalogProfile,
       })
       await load()
       setIsModalOpen(false)
-      setForm({ id: '', subjectName: '' })
+      setForm({ id: '', subjectName: '', isChapterIndependent: false, catalogProfile: 'standard' })
     } catch (requestError) {
       setError(requestError?.response?.data?.message || 'Subject save failed.')
     } finally {
@@ -64,13 +66,13 @@ function AcademicSubjectsPage() {
 
   const openCreateModal = () => {
     setError('')
-    setForm({ id: '', subjectName: '' })
+    setForm({ id: '', subjectName: '', isChapterIndependent: false, catalogProfile: 'standard' })
     setIsModalOpen(true)
   }
 
   const openEditModal = (item) => {
     setError('')
-    setForm({ id: String(item.id), subjectName: item.subjectName })
+    setForm({ id: String(item.id), subjectName: item.subjectName, isChapterIndependent: item.isChapterIndependent || false, catalogProfile: item.catalogProfile || 'standard' })
     setIsModalOpen(true)
   }
 
@@ -184,6 +186,7 @@ function AcademicSubjectsPage() {
                   </td>
                   <td className="border border-slate-200 px-2 py-1.5 text-slate-700 md:px-3 md:py-1.5">
                     {item.subjectName}
+                    {item.isChapterIndependent ? <span className="ml-2 text-xs text-slate-500">Shared bank</span> : null}
                   </td>
                   <td className="border border-slate-200 px-2 py-1.5 md:px-3 md:py-1.5">
                     <div className="flex justify-end">
@@ -281,6 +284,23 @@ function AcademicSubjectsPage() {
                 required
               />
             </div>
+            <label className="grid gap-1 text-sm">
+              <span>Catalog organization</span>
+              <select className="rounded-lg border border-slate-300 px-3 py-2" value={String(form.isChapterIndependent)}
+                onChange={(event) => setForm((previous) => ({ ...previous, isChapterIndependent: event.target.value === 'true' }))}>
+                <option value="false">By chapter</option><option value="true">Shared bank without chapters</option>
+              </select>
+            </label>
+            <label className="grid gap-1 text-sm">
+              <span>Question formats</span>
+              <select className="rounded-lg border border-slate-300 px-3 py-2" value={form.catalogProfile}
+                onChange={(event) => setForm((previous) => ({ ...previous, catalogProfile: event.target.value }))}>
+                <option value="standard">Standard (MCQ / SAQ / LAQ / Numerical)</option>
+                <option value="language">Language and writing</option>
+                <option value="english">English textbook</option><option value="urdu">Urdu textbook</option>
+              </select>
+              <span className="text-xs text-slate-500">Organization and formats are fixed once content or papers exist.</span>
+            </label>
             <div className="flex items-center justify-end gap-2 pt-1">
               <button
                 type="button"

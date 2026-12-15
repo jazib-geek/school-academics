@@ -5,7 +5,8 @@ public class QuestionCatalog
     public int Id { get; set; }
     public string Type { get; set; } = string.Empty;
     public string Category { get; set; } = string.Empty;
-    public int ChapterId { get; set; }
+    public int? ChapterId { get; set; }
+    public int? SubjectId { get; set; }
     public string DescriptionText { get; set; } = string.Empty;
     /// <summary>Optional structure diagram as data URL (data:image/...;base64,...).</summary>
     public string? StemImage { get; set; }
@@ -17,6 +18,8 @@ public class QuestionCatalog
     public string StructureKind { get; set; } = "standard";
     public string? BodyJson { get; set; }
 
+    public AcademicSubject? Subject { get; set; }
+    public ICollection<QuestionCatalogClass> ClassAssignments { get; set; } = new List<QuestionCatalogClass>();
     public Chapter? Chapter { get; set; }
     public ICollection<QuestionPaperQuestion> QuestionPaperQuestions { get; set; } = new List<QuestionPaperQuestion>();
 }

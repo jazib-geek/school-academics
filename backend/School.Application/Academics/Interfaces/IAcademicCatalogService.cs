@@ -15,7 +15,7 @@ public interface IAcademicCatalogService
     Task<AcademicSubjectDto> UpdateCatalogHeadingsAsync(int id, UpdateCatalogHeadingsRequestDto request);
     Task<bool> DeleteSubjectAsync(int id);
 
-    Task<List<QuestionCatalogDto>> GetQuestionCatalogAsync(int? chapterId = null);
+    Task<List<QuestionCatalogDto>> GetQuestionCatalogAsync(int? chapterId = null, int? subjectId = null, int? classId = null);
     Task<QuestionCatalogDto?> GetQuestionCatalogByIdAsync(int id);
     Task<QuestionCatalogDto> UpsertQuestionCatalogAsync(UpsertQuestionCatalogRequestDto request);
     Task<bool> DeleteQuestionCatalogAsync(int id);

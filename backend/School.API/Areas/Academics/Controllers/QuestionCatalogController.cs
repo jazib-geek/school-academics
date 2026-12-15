@@ -20,9 +20,9 @@ public class QuestionCatalogController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<IActionResult> GetAll([FromQuery] int? chapterId = null)
+    public async Task<IActionResult> GetAll([FromQuery] int? chapterId = null, [FromQuery] int? subjectId = null, [FromQuery] int? classId = null)
     {
-        var result = await _academicCatalogService.GetQuestionCatalogAsync(chapterId);
+        var result = await _academicCatalogService.GetQuestionCatalogAsync(chapterId, subjectId, classId);
         return Ok(ApiResponse<List<QuestionCatalogDto>>.SuccessResponse(result));
     }
 
@@ -44,10 +44,10 @@ public class QuestionCatalogController : ControllerBase
         if (string.IsNullOrWhiteSpace(request.Type) ||
             string.IsNullOrWhiteSpace(request.Category) ||
             string.IsNullOrWhiteSpace(request.DescriptionText) ||
-            request.ChapterId <= 0)
+            (!request.ChapterId.HasValue && !request.SubjectId.HasValue))
         {
             return BadRequest(ApiResponse<QuestionCatalogDto>.FailureResponse(
-                "Type, Category, ChapterId and DescriptionText are required."));
+                "Type, Category, DescriptionText and a chapter or subject are required."));
         }
 
         try

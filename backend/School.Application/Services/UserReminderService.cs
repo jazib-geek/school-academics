@@ -287,7 +287,7 @@ public class UserReminderService : IUserReminderService
     private async Task<UserReminderDto> MapOneAsync(UserReminder row, int viewerId, CancellationToken cancellationToken) =>
         (await MapManyAsync([row], viewerId, cancellationToken))[0];
 
-    private async Task<List<UserReminderDto>> MapManyAsync(
+    internal async Task<List<UserReminderDto>> MapManyAsync(
         List<UserReminder> rows,
         int viewerId,
         CancellationToken cancellationToken)

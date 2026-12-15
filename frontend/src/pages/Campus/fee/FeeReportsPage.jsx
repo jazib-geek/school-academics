@@ -456,6 +456,7 @@ const screenColumnClass = (col) => {
   const numeric = col.format === 'money' || col.format === 'number' || col.format === 'percent'
   if (col.key === 'recentAttendance') return 'w-[168px] whitespace-nowrap px-2 py-2'
   if (col.key === 'feeTime') return 'w-40 whitespace-pre-wrap break-words px-3 py-2'
+  if (col.key === 'feeFollowup') return 'min-w-56 max-w-sm whitespace-pre-wrap break-words px-3 py-2 text-xs'
   if (col.key === 'studentId') return 'w-[4.5rem] whitespace-nowrap px-3 py-2'
   if (col.key === 'year') return 'w-16 whitespace-nowrap px-3 py-2'
   if (col.key === 'month') return 'w-24 whitespace-nowrap px-3 py-2'
@@ -558,6 +559,7 @@ const getPrintColumnWidth = (key, format, columnCount = 5) => {
   if (k === 'month') return '12%'
   if (k === 'recentattendance') return '16%'
   if (k === 'feetime') return '16%'
+  if (k === 'feefollowup') return '24%'
 
   if (PRINT_WIDE_KEYS.test(k) || (format === 'text' && (k === 'students' || k.endsWith('name')))) {
     if (columnCount >= 6) return '24%'
@@ -592,7 +594,7 @@ const printCellStyle = (key, format, columnCount) => {
   const textAlign = getPrintColumnAlign(key, format)
   const k = String(key || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase()
   const isName = PRINT_WIDE_KEYS.test(k) || k.endsWith('name')
-  if (k === 'feetime') return { width, textAlign, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }
+  if (k === 'feetime' || k === 'feefollowup') return { width, textAlign, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }
   return {
     ...(width ? { width } : null),
     textAlign,
@@ -773,6 +775,7 @@ function FeeReportsPage() {
   const [attendanceLoading, setAttendanceLoading] = useState(false)
   const [includeAttendanceOnPrint, setIncludeAttendanceOnPrint] = useState(false)
   const [showFeeTime, setShowFeeTime] = useState(false)
+  const [showFeeFollowup, setShowFeeFollowup] = useState(false)
   const [showReceivedBy, setShowReceivedBy] = useState(false)
   const [showPaymentMode, setShowPaymentMode] = useState(true)
   const attendanceRequestRef = useRef(0)
@@ -979,6 +982,7 @@ function FeeReportsPage() {
               if (!cancelled) {
                 const normalized = applyBalanceFilter(normalizeCollectionResult(data), cleaned)
                 setIncludeAttendanceOnPrint(false)
+                setShowFeeFollowup(false)
                 setShowFeeTime(reportHasFeeTime(normalized))
                 setResult(normalized)
                 loadRecentAttendance(normalized)
@@ -1032,6 +1036,7 @@ function FeeReportsPage() {
     setResult(null)
     setIncludeAttendanceOnPrint(false)
     setShowFeeTime(false)
+    setShowFeeFollowup(false)
     attendanceRequestRef.current += 1
     setRunError('')
     setIsResultOpen(false)
@@ -1051,6 +1056,7 @@ function FeeReportsPage() {
     setResult(null)
     setIncludeAttendanceOnPrint(false)
     setShowFeeTime(false)
+    setShowFeeFollowup(false)
     const requestId = attendanceRequestRef.current + 1
     attendanceRequestRef.current = requestId
     setAttendanceByStudent({})
@@ -1327,7 +1333,8 @@ function FeeReportsPage() {
   const showsRecentAttendance = ATTENDANCE_REPORT_IDS.has(result?.reportId)
 
   const screenColumns = useMemo(() => {
-    const source = (result?.columns || []).filter((col) => col.key !== 'feeTime' || showFeeTime)
+    const source = (result?.columns || []).filter((col) =>
+      (col.key !== 'feeTime' || showFeeTime) && (col.key !== 'feeFollowup' || showFeeFollowup))
     let cols =
       result?.reportId === 'fund-defaulters'
         ? source.filter((col) => col.key !== 'month' && col.key !== 'year')
@@ -1342,7 +1349,9 @@ function FeeReportsPage() {
     const moneyIndex = cols.findIndex((col) => col.format === 'money')
     if (moneyIndex < 0) return [...cols, attendanceCol]
     return [...cols.slice(0, moneyIndex), attendanceCol, ...cols.slice(moneyIndex)]
-  }, [result, showPaymentMode, showReceivedBy, showFeeTime])
+  }, [result, showPaymentMode, showReceivedBy, showFeeTime, showFeeFollowup])
+
+  const classWiseWidth = (percent) => `${showFeeFollowup ? percent * 0.8 : percent}%`
 
   const printColumns = useMemo(
     () =>
@@ -1850,6 +1859,13 @@ function FeeReportsPage() {
                                 onChange={() => setShowFeeTime((value) => !value)}
                               />
                             ) : null}
+                            {result.columns?.some((col) => col.key === 'feeFollowup') ? (
+                              <ColumnToggle
+                                label="Show fee followup"
+                                checked={showFeeFollowup}
+                                onChange={() => setShowFeeFollowup((value) => !value)}
+                              />
+                            ) : null}
                             {showsRecentAttendance ? (
                               <button
                                 type="button"
@@ -2053,7 +2069,9 @@ function FeeReportsPage() {
                             <div className="overflow-x-auto">
                               <table
                                 className={`border-collapse text-[13px] leading-snug ${
-                                  showsRecentAttendance ? 'w-full table-fixed' : 'min-w-full'
+                                  showsRecentAttendance
+                                    ? showFeeFollowup ? 'w-full min-w-[1280px] table-fixed' : 'w-full table-fixed'
+                                    : 'min-w-full'
                                 }`}
                               >
                                 <thead>
@@ -2063,7 +2081,7 @@ function FeeReportsPage() {
                                         key={col.key}
                                         title={col.key === 'recentAttendance' ? 'Last 7 days' : undefined}
                                         className={`py-2.5 font-semibold ${
-                                          showsRecentAttendance
+                                          showsRecentAttendance || col.key === 'feeFollowup'
                                             ? screenColumnClass(col)
                                             : `px-3 ${
                                                 col.format === 'money' ||
@@ -2109,7 +2127,7 @@ function FeeReportsPage() {
                                             <td
                                               key={col.key}
                                               className={
-                                                showsRecentAttendance
+                                                showsRecentAttendance || col.key === 'feeFollowup'
                                                   ? screenColumnClass(col)
                                                   : `px-3 py-2 ${
                                                       col.format === 'money' ||
@@ -2191,21 +2209,22 @@ function FeeReportsPage() {
                       <table className="legacy-print-table">
                         <thead>
                           <tr>
-                            <th style={{ width: '8%' }}>Reg. No.</th>
-                            <th style={{ width: showFeeTime ? '22%' : '28%' }}>Student Name</th>
-                            {showFeeTime && <th style={{ width: '16%' }}>Fee time</th>}
-                            <th style={{ width: showFeeTime ? '8%' : '10%' }}>Actual Fee</th>
-                            <th style={{ width: showFeeTime ? '9%' : '11%' }}>{prevFundLabel}</th>
-                            <th style={{ width: showFeeTime ? '9%' : '11%' }}>{admissionFundLabel}</th>
-                            <th style={{ width: showFeeTime ? '9%' : '11%' }}>{miscFundLabel}</th>
-                            <th style={{ width: showFeeTime ? '8%' : '9%' }}>T.F</th>
-                            <th style={{ width: showFeeTime ? '11%' : '12%' }}>Total</th>
+                            <th style={{ width: classWiseWidth(8) }}>Reg. No.</th>
+                            <th style={{ width: classWiseWidth(showFeeTime ? 22 : 28) }}>Student Name</th>
+                            {showFeeTime && <th style={{ width: classWiseWidth(16) }}>Fee time</th>}
+                            {showFeeFollowup && <th style={{ width: '20%' }}>Fee followup</th>}
+                            <th style={{ width: classWiseWidth(showFeeTime ? 8 : 10) }}>Actual Fee</th>
+                            <th style={{ width: classWiseWidth(showFeeTime ? 9 : 11) }}>{prevFundLabel}</th>
+                            <th style={{ width: classWiseWidth(showFeeTime ? 9 : 11) }}>{admissionFundLabel}</th>
+                            <th style={{ width: classWiseWidth(showFeeTime ? 9 : 11) }}>{miscFundLabel}</th>
+                            <th style={{ width: classWiseWidth(showFeeTime ? 8 : 9) }}>T.F</th>
+                            <th style={{ width: classWiseWidth(showFeeTime ? 11 : 12) }}>Total</th>
                           </tr>
                         </thead>
                         <tbody>
                           {receivableClassWiseSections.length === 0 ? (
                             <tr>
-                              <td colSpan={showFeeTime ? 9 : 8} style={{ textAlign: 'center' }}>
+                              <td colSpan={(showFeeTime ? 9 : 8) + (showFeeFollowup ? 1 : 0)} style={{ textAlign: 'center' }}>
                                 No report rows found.
                               </td>
                             </tr>
@@ -2214,7 +2233,7 @@ function FeeReportsPage() {
                               {receivableClassWiseSections.map((section) => (
                                 <Fragment key={`cls-${section.className}`}>
                                   <tr className="class-header-row">
-                                    <td colSpan={showFeeTime ? 9 : 8}>{section.className}</td>
+                                    <td colSpan={(showFeeTime ? 9 : 8) + (showFeeFollowup ? 1 : 0)}>{section.className}</td>
                                   </tr>
                                   {section.students.map((row) => (
                                     <tr key={`cw-${section.className}-${row.studentId}`}>
@@ -2225,6 +2244,7 @@ function FeeReportsPage() {
                                           {dash(row.feeTime)}
                                         </td>
                                       )}
+                                      {showFeeFollowup && <td style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{dash(row.feeFollowup)}</td>}
                                       <td style={{ textAlign: 'right' }}>{printAmount(row.actualFee)}</td>
                                       <td style={{ textAlign: 'right' }}>{printAmount(row.prevBalance)}</td>
                                       <td style={{ textAlign: 'right' }}>{printAmount(row.admissionFee)}</td>
@@ -2241,6 +2261,7 @@ function FeeReportsPage() {
                                     <td />
                                     <td style={{ textAlign: 'right', fontWeight: 700 }}>Total</td>
                                     {showFeeTime && <td />}
+                                    {showFeeFollowup && <td />}
                                     <td style={{ textAlign: 'right', fontWeight: 700 }}>
                                       {printAmount(section.totals.actualFee)}
                                     </td>
@@ -2266,6 +2287,7 @@ function FeeReportsPage() {
                                 <td />
                                 <td style={{ textAlign: 'right', fontWeight: 700 }}>Grand Total</td>
                                 {showFeeTime && <td />}
+                                    {showFeeFollowup && <td />}
                                 <td style={{ textAlign: 'right', fontWeight: 700 }}>
                                   {printAmount(receivableClassWiseMasterTotals.actualFee)}
                                 </td>

@@ -50,6 +50,7 @@ const emptyForm = {
   type: 'mcq',
   category: 'board',
   chapterId: '',
+  classIds: [],
   descriptionText: '',
   stemImage: '',
   mcqOpt1: '',
@@ -415,6 +416,7 @@ function AcademicQuestionCatalogPage() {
   const [activeUrduField, setActiveUrduField] = useState('descriptionText')
   const [activeFormulaField, setActiveFormulaField] = useState('descriptionText')
   const mathFieldRefs = useRef({})
+  const catalogRequestRef = useRef(0)
   const languageFieldPathRef = useRef('descriptionText')
 
   const isMcq = useMemo(() => form.type === 'mcq', [form.type])
@@ -485,7 +487,7 @@ function AcademicQuestionCatalogPage() {
     const subjectIds = new Set(
       allChapters.filter((chapter) => chapter.classId === classId).map((chapter) => chapter.subjectId),
     )
-    return subjects.filter((subject) => subjectIds.has(subject.id))
+    return subjects.filter((subject) => subject.isChapterIndependent || subjectIds.has(subject.id))
   }, [allChapters, filters.classId, subjects])
   const chaptersForSelection = useMemo(() => {
     if (!filters.classId || !filters.subjectId) return []
@@ -508,6 +510,8 @@ function AcademicQuestionCatalogPage() {
     () => subjects.find((item) => item.id === Number(filters.subjectId)) || null,
     [filters.subjectId, subjects],
   )
+  const isChapterIndependent = selectedSubjectRecord?.isChapterIndependent === true
+  const hasCatalogSelection = isChapterIndependent || Boolean(filters.chapterId)
   const catalogProfile = selectedSubjectRecord?.catalogProfile || 'standard'
   const isLanguageCatalog = isLanguageProfile(catalogProfile)
   const languageKindOptions = useMemo(() => kindsForProfile(catalogProfile), [catalogProfile])
@@ -563,7 +567,9 @@ function AcademicQuestionCatalogPage() {
   }, [loadFilters])
 
   const loadQuestionsByChapter = useCallback(async (chapterId) => {
-    if (!chapterId) {
+    const requestId = ++catalogRequestRef.current
+    if (!chapterId && !isChapterIndependent) {
+      setIsLoading(false)
       setRows([])
       return
     }
@@ -571,14 +577,15 @@ function AcademicQuestionCatalogPage() {
     setIsLoading(true)
     setError('')
     try {
-      const data = await getQuestionCatalog(Number(chapterId))
-      setRows(data)
+      const data = await getQuestionCatalog(isChapterIndependent ? null : Number(chapterId), isChapterIndependent
+        ? { subjectId: Number(filters.subjectId), ...(filters.classId ? { classId: Number(filters.classId) } : {}) } : {})
+      if (requestId === catalogRequestRef.current) setRows(data)
     } catch (requestError) {
-      setError(requestError?.response?.data?.message || 'Unable to load question catalog.')
+      if (requestId === catalogRequestRef.current) setError(requestError?.response?.data?.message || 'Unable to load question catalog.')
     } finally {
-      setIsLoading(false)
+      if (requestId === catalogRequestRef.current) setIsLoading(false)
     }
-  }, [])
+  }, [filters.subjectId, filters.classId, isChapterIndependent])
 
   const pickClass = (classId) => {
     setQuestionTypeFilter('')
@@ -588,7 +595,7 @@ function AcademicQuestionCatalogPage() {
 
   const pickSubject = (subjectId) => {
     setQuestionTypeFilter('')
-    setBrowserOpen(true)
+    setBrowserOpen(!subjects.find((item) => item.id === subjectId)?.isChapterIndependent)
     setFilters((previous) => ({
       ...previous,
       subjectId: String(subjectId),
@@ -627,7 +634,9 @@ function AcademicQuestionCatalogPage() {
           id: form.id ? Number(form.id) : undefined,
           type: coarseTypeForKind(form.structureKind),
           category: form.category,
-          chapterId: Number(form.chapterId),
+          chapterId: isChapterIndependent ? null : Number(form.chapterId),
+          subjectId: isChapterIndependent ? Number(filters.subjectId) : null,
+          classIds: isChapterIndependent ? form.classIds || [] : [],
           descriptionText: form.descriptionText.trim(),
           structureKind: form.structureKind,
           bodyJson: JSON.stringify(form.body || emptyBody(form.structureKind)),
@@ -656,7 +665,9 @@ function AcademicQuestionCatalogPage() {
       id: form.id ? Number(form.id) : undefined,
       type: form.type,
       category: form.category,
-      chapterId: Number(form.chapterId),
+      chapterId: isChapterIndependent ? null : Number(form.chapterId),
+      subjectId: isChapterIndependent ? Number(filters.subjectId) : null,
+      classIds: isChapterIndependent ? form.classIds || [] : [],
       descriptionText: prepareFieldLatex(form.descriptionText),
       stemImage: form.stemImage?.trim() || null,
       mcqOpt1: prepareFieldLatex(form.mcqOpt1),
@@ -714,7 +725,7 @@ function AcademicQuestionCatalogPage() {
   }
 
   const openCreateModal = () => {
-    if (!filters.chapterId) {
+    if (!hasCatalogSelection) {
       setError('Please select Class, Subject, and Chapter first.')
       return
     }
@@ -730,6 +741,7 @@ function AcademicQuestionCatalogPage() {
     setForm({
       ...emptyForm,
       chapterId: filters.chapterId,
+      classIds: [],
       descriptionText: isLanguageCatalog
         ? headingForKind(languageKind, selectedSubjectRecord?.catalogHeadingDefaults, catalogProfile)
         : '',
@@ -755,7 +767,8 @@ function AcademicQuestionCatalogPage() {
         id: String(item.id),
         type: item.type,
         category: item.category,
-        chapterId: String(item.chapterId),
+        chapterId: item.chapterId ? String(item.chapterId) : '',
+        classIds: item.classIds || [],
         descriptionText: item.descriptionText || '',
         stemImage: '',
         mcqOpt1: '',
@@ -780,7 +793,8 @@ function AcademicQuestionCatalogPage() {
       id: String(item.id),
       type: item.type,
       category: item.category,
-      chapterId: String(item.chapterId),
+      chapterId: item.chapterId ? String(item.chapterId) : '',
+        classIds: item.classIds || [],
       descriptionText,
       stemImage: item.stemImage || '',
       mcqOpt1,
@@ -941,6 +955,19 @@ function AcademicQuestionCatalogPage() {
         </section>
       ) : null}
 
+      <label className="mb-4 grid max-w-lg gap-1 text-sm text-slate-700">
+        <span>Shared subject bank (no chapter required)</span>
+        <select className="rounded-lg border border-slate-300 bg-white px-3 py-2"
+          value={isChapterIndependent ? filters.subjectId : ''}
+          onChange={(event) => {
+            setQuestionTypeFilter('')
+            setFilters({ classId: '', subjectId: event.target.value, chapterId: '' })
+            setBrowserOpen(!event.target.value)
+          }}>
+          <option value="">Select a shared subject, or browse by class below</option>
+          {subjects.filter((item) => item.isChapterIndependent).map((item) => <option key={item.id} value={item.id}>{item.subjectName}</option>)}
+        </select>
+      </label>
       <div
         className={`overflow-hidden transition-all duration-300 ease-out ${
           browserOpen ? 'mb-4 max-h-[31rem] opacity-100' : 'mb-0 max-h-0 opacity-0'
@@ -1031,19 +1058,22 @@ function AcademicQuestionCatalogPage() {
         </div>
       </div>
 
-      {filters.chapterId ? (
+      {hasCatalogSelection ? (
         <button
           type="button"
           onClick={() => setBrowserOpen((open) => !open)}
           className="mb-4 flex w-full items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2 text-left text-sm text-slate-700 transition hover:border-slate-300"
         >
           <span className="min-w-0 truncate">
-            <span>{classes.find((item) => String(item.id) === String(filters.classId))?.className}</span>
-            <span className="px-1.5 text-slate-300">/</span>
+            {filters.classId ? <>
+              <span>{classes.find((item) => String(item.id) === String(filters.classId))?.className}</span>
+              <span className="px-1.5 text-slate-300">/</span>
+            </> : null}
             <span style={urduListStyle(selectedSubjectRecord?.subjectName)}>
               {selectedSubjectRecord?.subjectName}
             </span>
             <span className="px-1.5 text-slate-300">/</span>
+            {isChapterIndependent ? <span>Shared question bank</span> : null}
             <span style={urduListStyle(chaptersForSelection.find((item) => String(item.id) === String(filters.chapterId))?.chapterName)}>
               {chaptersForSelection.find((item) => String(item.id) === String(filters.chapterId))
                 ? `${chaptersForSelection.find((item) => String(item.id) === String(filters.chapterId)).chapterNo}. ${chaptersForSelection.find((item) => String(item.id) === String(filters.chapterId)).chapterName}`
@@ -1054,7 +1084,7 @@ function AcademicQuestionCatalogPage() {
         </button>
       ) : null}
 
-      {filters.chapterId ? (
+      {hasCatalogSelection ? (
       <>
       <section className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 transition-opacity duration-300">
         {isLanguageCatalog ? null : (
@@ -1135,13 +1165,13 @@ function AcademicQuestionCatalogPage() {
         )}
       </section>
 
-      <section className="max-h-[65vh] overflow-x-hidden overflow-y-auto rounded-xl border border-slate-200 [scrollbar-gutter:stable]">
-        <table className="w-full table-fixed border-collapse text-[13px] leading-snug">
+      <section className="max-h-[65vh] overflow-auto rounded-xl border border-slate-200 [scrollbar-gutter:stable]">
+        <table className="w-full min-w-[900px] table-fixed border-collapse text-[13px] leading-snug">
           <colgroup>
             <col className="w-14" />
-            <col className="w-[7.25rem]" />
-            <col className="w-[5.5rem]" />
-            <col className="w-20" />
+            <col className="w-48" />
+            <col className="w-24" />
+            <col className="w-32" />
             <col />
             <col className="w-[7.25rem]" />
           </colgroup>
@@ -1150,7 +1180,7 @@ function AcademicQuestionCatalogPage() {
               <th className="border border-slate-200 px-3 py-2 font-semibold">Sr #</th>
               <th className="border border-slate-200 px-3 py-2 font-semibold">Type</th>
               <th className="border border-slate-200 px-3 py-2 font-semibold">Category</th>
-              <th className="border border-slate-200 px-3 py-2 font-semibold">Chapter</th>
+              <th className="border border-slate-200 px-3 py-2 font-semibold">{isChapterIndependent ? 'Classes' : 'Chapter'}</th>
               <th className="border border-slate-200 px-3 py-2 font-semibold">Question / Options</th>
               <th className="border border-slate-200 px-3 py-2 text-right font-semibold">Actions</th>
             </tr>
@@ -1165,7 +1195,7 @@ function AcademicQuestionCatalogPage() {
                   </div>
                 </td>
               </tr>
-            ) : !filters.chapterId ? (
+            ) : !hasCatalogSelection ? (
               <tr>
                 <td colSpan={6} className="border border-slate-200 px-4 py-10 text-center text-slate-500">
                   <div className="flex items-center justify-center gap-2">
@@ -1200,11 +1230,13 @@ function AcademicQuestionCatalogPage() {
                 return (
                 <tr key={item.id} className="group hover:bg-slate-50/70">
                   <td className="border border-slate-200 px-3 py-1.5">{index + 1}</td>
-                  <td className="border border-slate-200 px-3 py-1.5 whitespace-nowrap">
+                  <td className="whitespace-normal break-words border border-slate-200 px-3 py-1.5 [overflow-wrap:anywhere]">
                     {itemIsLanguage ? structureLabel(item.structureKind) : item.type.toUpperCase()}
                   </td>
                   <td className="border border-slate-200 px-3 py-1.5 whitespace-nowrap uppercase">{item.category}</td>
-                  <td className="border border-slate-200 px-3 py-1.5">{item.chapterId}</td>
+                  <td className="whitespace-normal break-words border border-slate-200 px-3 py-1.5 [overflow-wrap:anywhere]">{isChapterIndependent
+                    ? (item.classIds || []).length ? classes.filter((row) => item.classIds.includes(row.id)).map((row) => row.className).join(', ') : 'All classes'
+                    : item.chapterId}</td>
                   <td className="w-0 min-w-0 overflow-hidden border border-slate-200 px-3 py-1.5 align-top text-slate-700">
                     <div className="min-w-0 space-y-1.5 break-words [overflow-wrap:anywhere]">
                       {itemIsLanguage ? (
@@ -1354,11 +1386,8 @@ function AcademicQuestionCatalogPage() {
               <LanguageQuestionPreview
                 kind={previewItem.structureKind}
                 body={parseBody(previewItem.bodyJson)}
-                rtl={catalogProfile === 'urdu' || containsUrduText(previewItem.descriptionText) || containsUrduText(previewItem.bodyJson)}
-                textStyle={getUrduTextStyle(
-                  previewItem.descriptionText || previewItem.bodyJson,
-                  catalogProfile === 'urdu' || containsUrduText(previewItem.descriptionText) || containsUrduText(previewItem.bodyJson),
-                )}
+                rtl={catalogProfile === 'urdu'}
+                textStyle={catalogProfile === 'urdu' ? getUrduTextStyle('', true) : undefined}
               />
             </div>
           </div>
@@ -1495,7 +1524,14 @@ function AcademicQuestionCatalogPage() {
                 <option value="text">text</option>
                 <option value="exercise">exercise</option>
               </select>
-              <Select
+              {isChapterIndependent ? <label className="grid gap-1 text-sm">
+                <span>Class applicability (optional)</span>
+                <Select isMulti options={classes.map((item) => ({ value: item.id, label: item.className }))}
+                  value={classes.filter((item) => (form.classIds || []).includes(item.id)).map((item) => ({ value: item.id, label: item.className }))}
+                  onChange={(options) => setForm((previous) => ({ ...previous, classIds: (options || []).map((item) => item.value) }))}
+                  placeholder="All classes / shared" />
+                <span className="text-xs text-slate-500">Leave empty to share across classes.</span>
+              </label> : <Select
                 options={chapterOptions}
                 value={selectedFormChapterOption}
                 onChange={(option) =>
@@ -1503,7 +1539,7 @@ function AcademicQuestionCatalogPage() {
                 }
                 placeholder="Select chapter"
                 isDisabled={chapterOptions.length === 0}
-              />
+              />}
             </div>
 
             <div className={questionBodyGridClass}>
@@ -1580,7 +1616,7 @@ function AcademicQuestionCatalogPage() {
                       fieldProps={(path) => {
                         const useUrduFields = urduKeyboard || catalogProfile === 'urdu'
                         return {
-                          dir: useUrduFields ? 'rtl' : 'ltr',
+                          dir: useUrduFields ? 'rtl' : 'auto',
                           style: useUrduFields ? getUrduTextStyle('', true) : undefined,
                           onFocus: () => {
                             languageFieldPathRef.current = path

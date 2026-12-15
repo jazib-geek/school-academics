@@ -40,6 +40,7 @@ import FeeReportsPage from './pages/Campus/fee/FeeReportsPage.jsx'
 import BalanceSheetPage from './pages/Campus/fee/BalanceSheetPage.jsx'
 import CollectionSheetPage from './pages/Campus/fee/CollectionSheetPage.jsx'
 import FeeDashboardPage from './pages/Campus/fee/FeeDashboardPage.jsx'
+import CampusFeeFollowupPage from './pages/Campus/fee/CampusFeeFollowupPage.jsx'
 import FeeReminderNoticePage from './pages/Campus/fee/FeeReminderNoticePage.jsx'
 import CustomNoticePage from './pages/Campus/fee/CustomNoticePage.jsx'
 import GenerateFeePage from './pages/Campus/fee/GenerateFeePage.jsx'
@@ -506,6 +507,7 @@ function App() {
           </ProtectedRoute>
         }
       />
+      <Route path="/campus/fee/followup" element={<ProtectedRoute><CampusFeeFollowupPage /></ProtectedRoute>} />
       <Route
         path="/campus/fee/balance-sheet"
         element={

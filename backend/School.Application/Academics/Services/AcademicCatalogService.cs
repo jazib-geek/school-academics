@@ -123,6 +123,18 @@ public class AcademicCatalogService : IAcademicCatalogService
             throw new InvalidOperationException("This subject is built in and cannot be renamed.");
         }
 
+        var requestedProfile = request.CatalogProfile == null
+            ? entity.CatalogProfile : QuestionStructureCatalog.NormalizeProfile(request.CatalogProfile);
+        var requestedMode = request.IsChapterIndependent ?? entity.IsChapterIndependent;
+        if (requestedMode != entity.IsChapterIndependent || requestedProfile != entity.CatalogProfile)
+        {
+            if (await _academicContext.Chapters.AnyAsync(x => x.SubjectId == entity.Id) ||
+                await _academicContext.QuestionsCatalog.AnyAsync(x => x.SubjectId == entity.Id) ||
+                await _academicContext.QuestionPapers.AnyAsync(x => x.SubjectId == entity.Id))
+                throw new InvalidOperationException("Organization and question profile cannot change once chapters, questions or papers exist.");
+        }
+        entity.IsChapterIndependent = requestedMode;
+        entity.CatalogProfile = requestedProfile;
         entity.SubjectName = subjectName;
         await _academicContext.SaveChangesAsync();
         return MapSubject(entity);
@@ -157,7 +169,7 @@ public class AcademicCatalogService : IAcademicCatalogService
         return true;
     }
 
-    public async Task<List<QuestionCatalogDto>> GetQuestionCatalogAsync(int? chapterId = null)
+    public async Task<List<QuestionCatalogDto>> GetQuestionCatalogAsync(int? chapterId = null, int? subjectId = null, int? classId = null)
     {
         var query = _academicContext.QuestionsCatalog
             .AsNoTracking()
@@ -168,7 +180,13 @@ public class AcademicCatalogService : IAcademicCatalogService
             query = query.Where(x => x.ChapterId == chapterId.Value);
         }
 
-        return await query
+        if (subjectId.HasValue)
+            query = query.Where(x => x.SubjectId == subjectId || (x.Chapter != null && x.Chapter.SubjectId == subjectId));
+        if (classId.HasValue)
+            query = query.Where(x => x.Chapter != null ? x.Chapter.ClassId == classId :
+                !x.ClassAssignments.Any() || x.ClassAssignments.Any(a => a.ClassId == classId));
+
+        return await query.Include(x => x.ClassAssignments)
             .OrderBy(x => x.Id)
             .Select(x => MapQuestionCatalog(x))
             .ToListAsync();
@@ -178,6 +196,7 @@ public class AcademicCatalogService : IAcademicCatalogService
     {
         return await _academicContext.QuestionsCatalog
             .AsNoTracking()
+            .Include(x => x.ClassAssignments)
             .Where(x => x.Id == id)
             .Select(x => MapQuestionCatalog(x))
             .FirstOrDefaultAsync();
@@ -191,15 +210,25 @@ public class AcademicCatalogService : IAcademicCatalogService
             throw new InvalidOperationException("Question category must be one of: board, text, exercise.");
         }
 
-        var chapter = await _academicContext.Chapters
-            .Include(x => x.Subject)
-            .FirstOrDefaultAsync(x => x.Id == request.ChapterId);
-        if (chapter == null)
+        AcademicSubject? subject;
+        var classIds = (request.ClassIds ?? []).Distinct().ToList();
+        if (request.ChapterId.HasValue)
         {
-            throw new InvalidOperationException("Invalid ChapterId.");
+            var chapter = await _academicContext.Chapters.Include(x => x.Subject)
+                .FirstOrDefaultAsync(x => x.Id == request.ChapterId);
+            subject = chapter?.Subject;
+            if (subject == null || subject.IsChapterIndependent || request.SubjectId.HasValue || classIds.Count > 0)
+                throw new InvalidOperationException("Select a valid chapter for a chapter-based subject.");
         }
-
-        var profile = QuestionStructureCatalog.NormalizeProfile(chapter.Subject?.CatalogProfile);
+        else
+        {
+            subject = await _academicContext.Subjects.FirstOrDefaultAsync(x => x.Id == request.SubjectId);
+            if (subject == null || !subject.IsChapterIndependent)
+                throw new InvalidOperationException("A chapter-independent subject is required.");
+            if (classIds.Any(x => x <= 0) || await _academicContext.Classes.CountAsync(x => classIds.Contains(x.Id)) != classIds.Count)
+                throw new InvalidOperationException("One or more selected classes do not exist.");
+        }
+        var profile = QuestionStructureCatalog.NormalizeProfile(subject.CatalogProfile);
         var kind = QuestionStructureCatalog.NormalizeKind(request.StructureKind);
         if (!QuestionStructureCatalog.IsAllowed(profile, kind))
         {
@@ -231,7 +260,7 @@ public class AcademicCatalogService : IAcademicCatalogService
 
         var questionId = request.Id.GetValueOrDefault();
         var entity = questionId > 0
-            ? await _academicContext.QuestionsCatalog.FirstOrDefaultAsync(x => x.Id == questionId)
+            ? await _academicContext.QuestionsCatalog.Include(x => x.ClassAssignments).FirstOrDefaultAsync(x => x.Id == questionId)
             : null;
 
         if (entity == null)
@@ -243,6 +272,11 @@ public class AcademicCatalogService : IAcademicCatalogService
         entity.Type = type;
         entity.Category = category;
         entity.ChapterId = request.ChapterId;
+        entity.SubjectId = request.ChapterId.HasValue ? null : subject.Id;
+        foreach (var assignment in entity.ClassAssignments.Where(x => !classIds.Contains(x.ClassId)).ToList())
+            entity.ClassAssignments.Remove(assignment);
+        foreach (var classId in classIds.Where(id => !entity.ClassAssignments.Any(x => x.ClassId == id)))
+            entity.ClassAssignments.Add(new QuestionCatalogClass { ClassId = classId });
         entity.DescriptionText = request.DescriptionText.Trim();
         entity.StructureKind = kind;
         entity.BodyJson = isStandard ? null : string.IsNullOrWhiteSpace(request.BodyJson) ? null : request.BodyJson.Trim();
@@ -305,7 +339,7 @@ public class AcademicCatalogService : IAcademicCatalogService
             throw new InvalidOperationException("Invalid ClassId.");
         }
 
-        if (!await _academicContext.Subjects.AnyAsync(x => x.Id == request.SubjectId))
+        if (!await _academicContext.Subjects.AnyAsync(x => x.Id == request.SubjectId && !x.IsChapterIndependent))
         {
             throw new InvalidOperationException("Invalid SubjectId.");
         }
@@ -368,6 +402,7 @@ public class AcademicCatalogService : IAcademicCatalogService
             SubjectName = entity.SubjectName,
             IsSystem = entity.IsSystem,
             CatalogProfile = entity.CatalogProfile,
+            IsChapterIndependent = entity.IsChapterIndependent,
             CatalogHeadingDefaults = QuestionStructureCatalog.MergeHeadings(
                 entity.CatalogProfile,
                 entity.CatalogHeadingDefaultsJson)
@@ -415,6 +450,8 @@ public class AcademicCatalogService : IAcademicCatalogService
             Type = x.Type,
             Category = x.Category,
             ChapterId = x.ChapterId,
+            SubjectId = x.SubjectId,
+            ClassIds = x.ClassAssignments.Select(a => a.ClassId).OrderBy(id => id).ToList(),
             DescriptionText = x.DescriptionText,
             StemImage = x.StemImage,
             McqOpt1 = x.McqOpt1,

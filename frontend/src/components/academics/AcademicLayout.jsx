@@ -325,7 +325,7 @@ function AcademicLayout({
           </nav>
         </aside>
 
-        <main className="flex-1">
+        <main className="min-w-0 flex-1">
           <header className="fixed left-0 right-0 top-0 z-40 flex h-16 items-center justify-between border-b border-indigo-100 bg-slate-50/95 px-4 shadow-sm backdrop-blur-sm lg:left-72 lg:px-6">
             <div className="flex items-center gap-3 text-slate-700">
               <button

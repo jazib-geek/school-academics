@@ -1,0 +1,46 @@
+@media print {
+  body:has(.fee-followup-page) [data-sonner-toaster] {
+    display: none !important;
+  }
+
+  .fee-followup-page .fee-followup-details {
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+  }
+
+  .fee-followup-page .fee-followup-details .overflow-x-auto {
+    overflow: visible !important;
+  }
+
+  .fee-followup-page table {
+    width: 100% !important;
+    min-width: 0 !important;
+    border-collapse: collapse !important;
+  }
+
+  /* The shared screen theme adds a gradient to thead, while shared print
+     styles force black text. Clear both the gradient and its dark fill. */
+  .fee-followup-page table thead,
+  .fee-followup-page table thead tr,
+  .fee-followup-page table thead th {
+    background: #e5e7eb !important;
+    background-image: none !important;
+    color: #000 !important;
+  }
+
+  .fee-followup-page table th,
+  .fee-followup-page table td {
+    border: 1px solid #777 !important;
+    padding: 5px 6px !important;
+    vertical-align: top !important;
+  }
+
+  .fee-followup-page table tbody td {
+    background: #fff !important;
+  }
+
+  .fee-followup-page table tr {
+    break-inside: avoid;
+  }
+}

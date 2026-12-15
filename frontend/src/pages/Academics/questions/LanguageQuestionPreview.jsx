@@ -30,7 +30,7 @@ function Lines({ items, rtl, textStyle, variant, startNumber = 1, listStyle = 'd
       start={variant === 'exam' ? startNumber : undefined}
     >
       {rows.map((item, index) => (
-        <li key={index}>{item}</li>
+        <li key={index} dir="auto" style={{ whiteSpace: 'pre-wrap' }}>{item}</li>
       ))}
     </Tag>
   )
@@ -89,8 +89,21 @@ export default function LanguageQuestionPreview({
     )
   }
 
+  if (kind === 'writing-alternatives') {
+    return <div className="grid gap-2">
+      {(value.lines || []).filter((line) => String(line || '').trim()).map((line, index) =>
+        <div key={index}>{index > 0 ? <p className="text-center font-semibold">OR</p> : null}
+          <p dir="auto" className="whitespace-pre-wrap">{line}</p>
+        </div>)}
+    </div>
+  }
+  if (kind === 'word-pairs') {
+    return <Lines items={(value.pairs || []).map((pair) => [pair.left, pair.right].filter(Boolean).join(' / '))}
+      rtl={rtl} textStyle={textStyle} variant={variant} startNumber={startNumber} listStyle="lower-roman" />
+  }
   if (isLineBodyKind(kind)) {
-    return <Lines items={value.lines} rtl={rtl} textStyle={textStyle} variant={variant} startNumber={startNumber} />
+    return <Lines items={value.lines} rtl={rtl} textStyle={textStyle} variant={variant} startNumber={startNumber}
+      listStyle={['translation-sentences', 'voice-change', 'direct-indirect'].includes(kind) ? 'lower-roman' : 'decimal'} />
   }
 
   if (kind === 'spelling-table') {
@@ -173,7 +186,7 @@ export default function LanguageQuestionPreview({
           ? (value.passages || []).map((passage, index) => (
             <div key={index}>
               {passage.label ? <p className="text-xs font-semibold uppercase text-slate-500">{passage.label}</p> : null}
-              <p className={`mt-1 whitespace-pre-wrap text-sm text-slate-800 ${align}`} style={textStyle}>{passage.text}</p>
+              <p dir="auto" className={`mt-1 whitespace-pre-wrap text-sm text-slate-800 ${align}`} style={textStyle}>{passage.text}</p>
             </div>
           ))
           : null}
@@ -195,8 +208,8 @@ export default function LanguageQuestionPreview({
   }
 
   return value.note ? (
-    <p className={`whitespace-pre-wrap text-sm text-slate-800 ${align}`} style={textStyle}>{value.note}</p>
+    <p dir="auto" className={`whitespace-pre-wrap text-sm text-slate-800 ${align}`} style={textStyle}>{value.note}</p>
   ) : (
-    <p className="text-sm text-slate-500">No extra note.</p>
+    isExam ? null : <p className="text-sm text-slate-500">No extra note.</p>
   )
 }

@@ -8,7 +8,11 @@ public class QuestionCatalogConfiguration : IEntityTypeConfiguration<QuestionCat
 {
     public void Configure(EntityTypeBuilder<QuestionCatalog> builder)
     {
-        builder.ToTable("QuestionsCatalog");
+        builder.ToTable("QuestionsCatalog", table => table.HasCheckConstraint(
+            "CK_QuestionsCatalog_Scope",
+            "([ChapterId] IS NOT NULL AND [SubjectId] IS NULL) OR ([ChapterId] IS NULL AND [SubjectId] IS NOT NULL)"));
+        builder.HasOne(x => x.Subject).WithMany().HasForeignKey(x => x.SubjectId)
+            .OnDelete(DeleteBehavior.NoAction);
         builder.HasKey(x => x.Id);
 
         builder.Property(x => x.Type)

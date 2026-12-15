@@ -382,6 +382,9 @@ namespace School.Infrastructure.Academics.Data.Migrations
                         .HasColumnType("nvarchar(20)")
                         .HasDefaultValue("standard");
 
+                    b.Property<bool>("IsChapterIndependent")
+                        .HasColumnType("bit");
+
                     b.Property<bool>("IsSystem")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bit")
@@ -571,7 +574,7 @@ namespace School.Infrastructure.Academics.Data.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
-                    b.Property<int>("ChapterId")
+                    b.Property<int?>("ChapterId")
                         .HasColumnType("int");
 
                     b.Property<string>("DescriptionText")
@@ -608,6 +611,9 @@ namespace School.Infrastructure.Academics.Data.Migrations
                         .HasColumnType("nvarchar(40)")
                         .HasDefaultValue("standard");
 
+                    b.Property<int?>("SubjectId")
+                        .HasColumnType("int");
+
                     b.Property<string>("Type")
                         .IsRequired()
                         .HasMaxLength(10)
@@ -617,7 +623,27 @@ namespace School.Infrastructure.Academics.Data.Migrations
 
                     b.HasIndex("ChapterId");
 
-                    b.ToTable("QuestionsCatalog", "dbo");
+                    b.HasIndex("SubjectId");
+
+                    b.ToTable("QuestionsCatalog", "dbo", t =>
+                        {
+                            t.HasCheckConstraint("CK_QuestionsCatalog_Scope", "([ChapterId] IS NOT NULL AND [SubjectId] IS NULL) OR ([ChapterId] IS NULL AND [SubjectId] IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("School.Infrastructure.Academics.Entities.QuestionCatalogClass", b =>
+                {
+                    b.Property<int>("QuestionCatalogId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ClassId")
+                        .HasColumnType("int");
+
+                    b.HasKey("QuestionCatalogId", "ClassId");
+
+                    b.HasIndex("ClassId");
+
+                    b.ToTable("QuestionCatalogClasses", "dbo");
                 });
 
             modelBuilder.Entity("School.Infrastructure.Academics.Entities.QuestionPaper", b =>
@@ -787,10 +813,35 @@ namespace School.Infrastructure.Academics.Data.Migrations
                         .WithMany("Questions")
                         .HasForeignKey("ChapterId")
                         .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
                         .HasConstraintName("FK_Questions_Chapter");
 
+                    b.HasOne("School.Infrastructure.Academics.Entities.AcademicSubject", "Subject")
+                        .WithMany()
+                        .HasForeignKey("SubjectId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.Navigation("Chapter");
+
+                    b.Navigation("Subject");
+                });
+
+            modelBuilder.Entity("School.Infrastructure.Academics.Entities.QuestionCatalogClass", b =>
+                {
+                    b.HasOne("School.Infrastructure.Academics.Entities.AcademicClass", "Class")
+                        .WithMany()
+                        .HasForeignKey("ClassId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("School.Infrastructure.Academics.Entities.QuestionCatalog", "Question")
+                        .WithMany("ClassAssignments")
+                        .HasForeignKey("QuestionCatalogId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Class");
+
+                    b.Navigation("Question");
                 });
 
             modelBuilder.Entity("School.Infrastructure.Academics.Entities.QuestionPaper", b =>
@@ -870,6 +921,8 @@ namespace School.Infrastructure.Academics.Data.Migrations
 
             modelBuilder.Entity("School.Infrastructure.Academics.Entities.QuestionCatalog", b =>
                 {
+                    b.Navigation("ClassAssignments");
+
                     b.Navigation("QuestionPaperQuestions");
                 });
 

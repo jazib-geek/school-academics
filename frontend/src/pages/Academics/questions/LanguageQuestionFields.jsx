@@ -29,7 +29,7 @@ function RemoveButton({ onClick, label }) {
   )
 }
 
-export default function LanguageQuestionFields({ kind, body, onChange, disabled, rtl, fieldProps }) {
+function LanguageQuestionBodyFields({ kind, body, onChange, disabled, rtl, fieldProps }) {
   const value = body || {}
   const labels = rtl ? urduOptionLabels : englishOptionLabels
   const bind = (path) => ({
@@ -80,7 +80,8 @@ export default function LanguageQuestionFields({ kind, body, onChange, disabled,
       <FieldList title="Lines" addLabel="Add line" onAdd={() => onChange(pushBodyItem(value, 'lines', kind))}>
         {lines.map((line, index) => (
           <div key={index} className="flex items-center gap-2">
-            <input
+            <textarea
+              rows={2}
               value={line || ''}
               onChange={(event) => setPath(`lines.${index}`, event.target.value)}
               placeholder="Question"
@@ -188,7 +189,7 @@ export default function LanguageQuestionFields({ kind, body, onChange, disabled,
     )
   }
 
-  if (kind === 'sentence-pair') {
+  if (kind === 'sentence-pair' || kind === 'word-pairs') {
     const pairs = value.pairs || []
     return (
       <FieldList title="Pairs" addLabel="Add pair" onAdd={() => onChange(pushBodyItem(value, 'pairs', kind))}>
@@ -197,14 +198,14 @@ export default function LanguageQuestionFields({ kind, body, onChange, disabled,
             <textarea
               value={pair.left || ''}
               onChange={(event) => setPath(`pairs.${index}.left`, event.target.value)}
-              placeholder="First sentence"
+              placeholder={kind === 'word-pairs' ? 'First word' : 'First sentence'}
               className={`${fieldClass} min-h-16`}
               {...bind(`pairs.${index}.left`)}
             />
             <textarea
               value={pair.right || ''}
               onChange={(event) => setPath(`pairs.${index}.right`, event.target.value)}
-              placeholder="Second sentence"
+              placeholder={kind === 'word-pairs' ? 'Second word' : 'Second sentence'}
               className={`${fieldClass} min-h-16`}
               {...bind(`pairs.${index}.right`)}
             />
@@ -293,14 +294,29 @@ export default function LanguageQuestionFields({ kind, body, onChange, disabled,
 
   return (
     <label className="grid gap-1 text-sm text-slate-700">
-      <span className="font-medium">Extra note</span>
+      <span className="font-medium">{kind === 'prompt' ? 'Extra note' : 'Source text / question content'}</span>
       <textarea
         value={value.note || ''}
         onChange={(event) => setPath('note', event.target.value)}
-        placeholder="Optional note for this translation"
+        placeholder={kind === 'prompt' ? 'Optional note for this translation' : 'Enter the paragraph or question prompt'}
         className={`${fieldClass} min-h-20`}
         {...bind('note')}
       />
     </label>
   )
+}
+
+export default function LanguageQuestionFields(props) {
+  const body = props.body || {}
+  return <div className="grid gap-4">
+    <LanguageQuestionBodyFields {...props} />
+    <label className="grid gap-1 text-sm text-slate-700">
+      <span className="font-medium">Model answer (optional)</span>
+      <textarea className={fieldClass} rows={3} dir="auto" disabled={props.disabled}
+        {...(props.fieldProps ? props.fieldProps('modelAnswer') : {})}
+        value={body.modelAnswer || ''}
+        onChange={(event) => props.onChange({ ...body, modelAnswer: event.target.value })} />
+      <span className="text-xs text-slate-500">For teacher reference. This is excluded from the student paper.</span>
+    </label>
+  </div>
 }

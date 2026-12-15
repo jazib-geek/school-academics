@@ -1,4 +1,5 @@
 export const CATALOG_PROFILE = Object.freeze({
+  LANGUAGE: 'language',
   STANDARD: 'standard',
   ENGLISH: 'english',
   URDU: 'urdu',
@@ -36,6 +37,20 @@ const passageItem = () => ({ label: '', text: '' })
 const questionItem = () => ({ text: '' })
 
 export const LANGUAGE_STRUCTURES = Object.freeze([
+  choiceStructure('parts-of-speech', 'Parts of speech', 'Choose the correct part of speech.', ['language']),
+  ...[
+    ['essay', 'Essay', 'Write an essay on the following topic.'],
+    ['story', 'Story', 'Write a story with the following moral.'],
+    ['translation-sentences', 'Sentence translation', 'Translate the following sentences into English.'],
+    ['voice-change', 'Change the voice', 'Change the voice of the following.'],
+    ['direct-indirect', 'Direct / Indirect', 'Change the following into direct / indirect speech.'],
+    ['writing-alternatives', 'Writing alternatives (OR)', 'Attempt one of the following.'],
+  ].map(([id, label, heading]) => ({ ...lineStructure(id, label, heading), profiles: ['language'] })),
+  ...[
+    ['translation-paragraph', 'Paragraph translation', 'Translate the following paragraph into English.'],
+    ['custom-prompt', 'Custom prompt', 'Answer the following.'],
+  ].map(([id, label, defaultHeading]) => ({ id, label, defaultHeading, profiles: ['language'], coarseType: 'laq', empty: () => ({ note: '' }) })),
+  { id: 'word-pairs', label: 'Pair of words', defaultHeading: 'Use the following pairs of words in sentences.', profiles: ['language'], coarseType: 'laq', empty: () => ({ pairs: [pairItem()] }) },
   choiceStructure('choice-set', 'Choices', 'Choose the correct option.', ['english', 'urdu']),
   choiceStructure('verbs', 'Verbs', 'Choose the correct form of the verb.'),
   choiceStructure('spelling', 'Spelling', 'Choose the correct spelling.'),
@@ -112,11 +127,12 @@ export const LANGUAGE_STRUCTURES = Object.freeze([
 ])
 
 export function isLanguageProfile(profile) {
-  return profile === CATALOG_PROFILE.ENGLISH || profile === CATALOG_PROFILE.URDU
+  return profile === CATALOG_PROFILE.LANGUAGE || profile === CATALOG_PROFILE.ENGLISH || profile === CATALOG_PROFILE.URDU
 }
 
 export function kindsForProfile(profile) {
-  return LANGUAGE_STRUCTURES.filter((item) => item.profiles.includes(profile))
+  return LANGUAGE_STRUCTURES.filter((item) => item.profiles.includes(profile) ||
+    (profile === 'language' && ['choice-set', 'letters-applications', 'passage-set'].includes(item.id)))
 }
 
 export function languageKindGroups(profile) {
@@ -191,10 +207,14 @@ export function defaultMarksForLanguageBlock(kind, bodyJson) {
   return Math.min(Math.max(count, 1), 100)
 }
 
-export function resolveLanguageBlockMarks(kind, bodyJson, storedMarks) {
+export function resolveLanguageBlockMarks(kind, bodyJson, storedMarks, preserveStoredMarks = false) {
   const fromItems = defaultMarksForLanguageBlock(kind, bodyJson)
   const stored = Number(storedMarks)
   if (isChoiceBodyKind(kind) || kind === 'spelling-table') return fromItems
+  if (preserveStoredMarks && Number.isFinite(stored) && stored > 0) return Math.min(stored, 100)
+  if (['essay', 'story', 'writing-alternatives', 'custom-prompt',
+    'translation-paragraph', 'translation-sentences', 'voice-change', 'direct-indirect', 'word-pairs'].includes(kind)
+    && Number.isFinite(stored) && stored > 0) return Math.min(stored, 100)
   if (fromItems > 1) return fromItems
   if (Number.isFinite(stored) && stored > 0) return Math.min(stored, 100)
   return fromItems
@@ -212,6 +232,7 @@ function countLines(body) {
 
 export function countExamItems(kind, body) {
   if (isChoiceBodyKind(kind)) return countChoiceItems(body)
+  if (kind === 'writing-alternatives') return 1
   if (isLineBodyKind(kind)) return countLines(body)
   const value = body || {}
   const list = (name) => (Array.isArray(value[name]) ? value[name] : [])
@@ -225,6 +246,7 @@ export function countExamItems(kind, body) {
       return list('sentences').filter((sentence) => filled(sentence)).length
     case 'classify-line':
       return list('lines').filter((line) => filled(line?.text)).length
+    case 'word-pairs':
     case 'sentence-pair':
       return list('pairs').filter((pair) => filled(pair?.left) || filled(pair?.right)).length
     case 'passage-set':
@@ -262,6 +284,30 @@ export function parseBody(bodyJson) {
   }
 }
 
+/** Student-facing text only, for document exports. Never enumerates answer/metadata fields. */
+export function languageBodyPrintLines(kind, body) {
+  const value = body || {}
+  const nonempty = (rows) => (rows || []).filter((row) => `${row ?? ''}`.trim())
+  if (isChoiceBodyKind(kind)) {
+    return (value.items || []).filter((item) => `${item.text || ''}`.trim()).flatMap((item, index) => [
+      `${index + 1}. ${item.text}`,
+      ...nonempty(item.options).map((option, optionIndex) => `${String.fromCharCode(97 + optionIndex)}) ${option}`),
+    ])
+  }
+  if (kind === 'writing-alternatives') {
+    return nonempty(value.lines).flatMap((line, index) => index ? ['OR', line] : [line])
+  }
+  if (isLineBodyKind(kind)) return nonempty(value.lines).map((line, index) => `${index + 1}. ${line}`)
+  if (kind === 'word-pairs') return (value.pairs || []).map((pair, index) => `${index + 1}. ${pair.left} / ${pair.right}`)
+  if (kind === 'passage-set') {
+    return [
+      ...(value.passages || []).flatMap((passage) => nonempty([passage.label, passage.text])),
+      ...(value.questions || []).filter((question) => `${question.text || ''}`.trim()).map((question, index) => `${index + 1}. ${question.text}`),
+    ]
+  }
+  return nonempty([value.note])
+}
+
 function filled(value) {
   return `${value || ''}`.trim().length > 0
 }
@@ -286,6 +332,7 @@ export function summarizeBody(kind, body) {
       return `${count(value.sentences)} sentences`
     case 'classify-line':
       return `${count(value.lines)} lines`
+    case 'word-pairs':
     case 'sentence-pair':
       return `${count(value.pairs)} pairs`
     case 'passage-set':
@@ -327,6 +374,7 @@ export function validateLanguageBody(kind, body) {
       return list('sentences').some((sentence) => filled(sentence)) ? '' : 'Add at least one sentence.'
     case 'classify-line':
       return list('lines').some((line) => filled(line?.text)) ? '' : 'Add at least one line.'
+    case 'word-pairs':
     case 'sentence-pair':
       return list('pairs').some((pair) => filled(pair?.left) && filled(pair?.right))
         ? ''
@@ -340,6 +388,9 @@ export function validateLanguageBody(kind, body) {
       return list('lines').some((line) => filled(line)) || list('questions').some((question) => filled(question?.text))
         ? ''
         : 'Add a verse line or a question.'
+    case 'translation-paragraph':
+    case 'custom-prompt':
+      return filled(value.note) ? '' : 'Enter the question content.'
     case 'prompt':
       return ''
     default:

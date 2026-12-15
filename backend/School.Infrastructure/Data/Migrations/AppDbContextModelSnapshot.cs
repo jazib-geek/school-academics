@@ -4416,6 +4416,74 @@ namespace School.Infrastructure.Data.Migrations
                     b.ToTable("tblFeeAndFundCollection", "dbo");
                 });
 
+            modelBuilder.Entity("School.Infrastructure.Entities.FeeFollowup", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateOnly?>("CommitmentDate")
+                        .HasColumnType("date");
+
+                    b.Property<decimal?>("CommittedAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateOnly>("ContactDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CreatedByName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<int>("CreatedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("FamilyId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Notes")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<int?>("ReminderId")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int?>("StudentId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReminderId");
+
+                    b.HasIndex("RequestId")
+                        .IsUnique();
+
+                    b.HasIndex("FamilyId", "StudentId", "Id");
+
+                    b.ToTable("tblFeeFollowup", "dbo", t =>
+                        {
+                            t.HasCheckConstraint("CK_FeeFollowup_Commitment", "[CommittedAmount] IS NULL OR ([CommittedAmount] > 0 AND [CommitmentDate] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_FeeFollowup_Target", "([FamilyId] IS NOT NULL AND [FamilyId] > 0) OR ([StudentId] IS NOT NULL AND [StudentId] > 0)");
+                        });
+                });
+
             modelBuilder.Entity("School.Infrastructure.Entities.FeeReceiptSequence", b =>
                 {
                     b.Property<int>("ID")
@@ -6416,6 +6484,15 @@ namespace School.Infrastructure.Data.Migrations
                             ModuleHead = "Employee",
                             Name = "Manage Employee Announcements",
                             SortOrder = 1540
+                        },
+                        new
+                        {
+                            Id = 155,
+                            Code = "manage_fee_followup",
+                            IsActive = true,
+                            ModuleHead = "Fee",
+                            Name = "Fee Followup",
+                            SortOrder = 1550
                         });
                 });
 
@@ -9732,6 +9809,16 @@ namespace School.Infrastructure.Data.Migrations
                     b.Navigation("FundType");
 
                     b.Navigation("Student");
+                });
+
+            modelBuilder.Entity("School.Infrastructure.Entities.FeeFollowup", b =>
+                {
+                    b.HasOne("School.Infrastructure.Entities.UserReminder", "Reminder")
+                        .WithMany()
+                        .HasForeignKey("ReminderId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Reminder");
                 });
 
             modelBuilder.Entity("School.Infrastructure.Entities.ParentAnnouncementPush", b =>

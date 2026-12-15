@@ -155,6 +155,7 @@ builder.Services.AddScoped<IFamilyAccountService, FamilyAccountService>();
 builder.Services.AddScoped<IAttendanceService, AttendanceService>();
 builder.Services.AddScoped<IStudentShortLeaveService, StudentShortLeaveService>();
 builder.Services.AddScoped<IAbsentFollowupService, AbsentFollowupService>();
+builder.Services.AddScoped<FeeFollowupService>();
 builder.Services.AddScoped<IStudentConductService, StudentConductService>();
 builder.Services.AddScoped<ITeacherConductService, TeacherConductService>();
 builder.Services.AddScoped<IDisciplineService, DisciplineService>();

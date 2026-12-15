@@ -88,7 +88,7 @@ public class SmartFeeReportService : ISmartFeeReportService
 
         parameters ??= new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
 
-        return id switch
+        var result = id switch
         {
             "tuition-defaulters" => await TuitionDefaultersAsync(catalog, parameters),
             "fund-defaulters" => await FundDefaultersAsync(catalog, parameters),
@@ -127,6 +127,47 @@ public class SmartFeeReportService : ISmartFeeReportService
             "new-charges-vs-receipts" => await NewChargesVsReceiptsAsync(catalog, parameters),
             _ => throw new ArgumentException($"Unknown report '{reportId}'.")
         };
+        if (id is "tuition-defaulters" or "fund-defaulters" or "overall-receivable" or "overall-receivable-class-wise")
+            await AddFeeFollowupsAsync(result);
+        return result;
+    }
+
+    private async Task AddFeeFollowupsAsync(SmartFeeReportResultDto report)
+    {
+        report.Columns.Add(new SmartFeeReportColumnDto { Key = "feeFollowup", Label = "Fee followup", Format = "text" });
+        var studentIds = report.Rows.Select(row => Convert.ToInt32(row.GetValueOrDefault("studentId") ?? 0)).Where(id => id > 0).Distinct().ToList();
+        if (studentIds.Count == 0) return;
+        var families = await _context.Students.AsNoTracking().Where(s => studentIds.Contains(s.Reg_Id))
+            .Select(s => new { Id = s.Reg_Id, FamilyId = s.Family_Code }).ToDictionaryAsync(s => s.Id, s => s.FamilyId);
+        var familyIds = families.Values.Where(id => id > 0).Select(id => id!.Value).Distinct().ToList();
+        var candidates = _context.FeeFollowups.AsNoTracking().Where(f =>
+            (f.StudentId.HasValue && studentIds.Contains(f.StudentId.Value)) ||
+            (!f.StudentId.HasValue && f.FamilyId.HasValue && familyIds.Contains(f.FamilyId.Value)));
+        var latestIds = candidates.GroupBy(f => new { f.StudentId, FamilyId = f.StudentId == null ? f.FamilyId : null }).Select(g => g.Max(f => f.Id));
+        var latest = await _context.FeeFollowups.AsNoTracking().Where(f => latestIds.Contains(f.Id)).ToListAsync();
+        var studentFollowups = latest.Where(f => f.StudentId.HasValue).ToDictionary(f => f.StudentId!.Value);
+        var familyFollowups = latest.Where(f => !f.StudentId.HasValue && f.FamilyId.HasValue).ToDictionary(f => f.FamilyId!.Value);
+        foreach (var row in report.Rows)
+        {
+            var studentId = Convert.ToInt32(row.GetValueOrDefault("studentId") ?? 0);
+            var contact = studentFollowups.GetValueOrDefault(studentId);
+            if (contact == null && families.GetValueOrDefault(studentId) is int familyId)
+                contact = familyFollowups.GetValueOrDefault(familyId);
+            row["feeFollowup"] = contact == null ? null : FormatFeeFollowup(contact);
+        }
+    }
+
+    private static string FormatFeeFollowup(FeeFollowup contact)
+    {
+        var lines = new List<string>
+        {
+            $"{(contact.StudentId.HasValue ? "Student" : "Family")} · {contact.ContactDate.ToString("dd MMM yyyy", Invariant)} · {contact.Outcome}",
+            contact.Notes,
+        };
+        if (contact.CommitmentDate is DateOnly due)
+            lines.Add($"Committed: {due.ToString("dd MMM yyyy", Invariant)}" +
+                (contact.CommittedAmount is decimal amount ? $" · Rs {amount.ToString("N2", Invariant)}" : ""));
+        return string.Join("\n", lines);
     }
 
     // ——— Catalog ———

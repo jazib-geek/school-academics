@@ -47,7 +47,9 @@ public class AcademicExamMakerService : IAcademicExamMakerService
         var query = _academicContext.QuestionsCatalog
             .AsNoTracking()
             .Include(x => x.Chapter)
-            .Where(x => x.Chapter != null && x.Chapter.ClassId == classId && x.Chapter.SubjectId == subjectId);
+            .Where(x => (x.Chapter != null && x.Chapter.ClassId == classId && x.Chapter.SubjectId == subjectId) ||
+                (x.ChapterId == null && x.SubjectId == subjectId && x.Subject != null && x.Subject.IsChapterIndependent &&
+                 (!x.ClassAssignments.Any() || x.ClassAssignments.Any(a => a.ClassId == classId))));
 
         if (isLanguageSubject)
         {
@@ -60,7 +62,7 @@ public class AcademicExamMakerService : IAcademicExamMakerService
 
         if (chapterIds is { Count: > 0 })
         {
-            query = query.Where(x => chapterIds.Contains(x.ChapterId));
+            query = query.Where(x => chapterIds.Contains(x.ChapterId ?? 0));
         }
 
         var normalizedStructureKind = QuestionStructureCatalog.NormalizeKind(structureKind);
@@ -165,7 +167,7 @@ public class AcademicExamMakerService : IAcademicExamMakerService
             .GroupBy(x => x.ChapterId)
             .Select(group => new QuestionChapterAvailabilityDto
             {
-                ChapterId = group.Key,
+                ChapterId = group.Key ?? 0,
                 McqCount = group.Where(x => x.Type == "mcq").Sum(x => x.Count),
                 SaqCount = group.Where(x => x.Type == "saq").Sum(x => x.Count),
                 LaqCount = group.Where(x => x.Type == "laq").Sum(x => x.Count),
@@ -223,7 +225,7 @@ public class AcademicExamMakerService : IAcademicExamMakerService
 
         if (chapterIds.Count > 0)
         {
-            baseQuery = baseQuery.Where(x => chapterIds.Contains(x.ChapterId));
+            baseQuery = baseQuery.Where(x => chapterIds.Contains(x.ChapterId ?? 0));
         }
 
         var pool = await baseQuery.ToListAsync();
@@ -385,6 +387,8 @@ public class AcademicExamMakerService : IAcademicExamMakerService
         var questionEntities = await _academicContext.QuestionsCatalog
             .AsNoTracking()
             .Include(x => x.Chapter)
+            .Include(x => x.Subject)
+            .Include(x => x.ClassAssignments)
             .Where(x => selectedQuestionIds.Contains(x.Id))
             .ToListAsync();
 
@@ -552,6 +556,8 @@ public class AcademicExamMakerService : IAcademicExamMakerService
         var questionEntities = await _academicContext.QuestionsCatalog
             .AsNoTracking()
             .Include(x => x.Chapter)
+            .Include(x => x.Subject)
+            .Include(x => x.ClassAssignments)
             .Where(x => selectedQuestionIds.Contains(x.Id))
             .ToListAsync();
 
@@ -723,7 +729,7 @@ public class AcademicExamMakerService : IAcademicExamMakerService
             .AsNoTracking()
             .Include(x => x.Chapter)
             .Where(x =>
-                chapterIds.Contains(x.ChapterId) &&
+                chapterIds.Contains(x.ChapterId ?? 0) &&
                 requestedTypes.Contains(x.Type) &&
                 x.Chapter != null &&
                 x.Chapter.ClassId == request.ClassId &&
@@ -993,6 +999,7 @@ public class AcademicExamMakerService : IAcademicExamMakerService
     }
 
     private static bool IsLanguageCatalogProfile(string profile) =>
+        profile == QuestionStructureCatalog.ProfileLanguage ||
         profile == QuestionStructureCatalog.ProfileEnglish ||
         profile == QuestionStructureCatalog.ProfileUrdu;
 
@@ -1003,14 +1010,16 @@ public class AcademicExamMakerService : IAcademicExamMakerService
         string catalogProfile,
         IReadOnlyCollection<int> chapterIds)
     {
-        if (entity.Chapter == null ||
-            entity.Chapter.ClassId != classId ||
-            entity.Chapter.SubjectId != subjectId)
+        var matchesScope = entity.Chapter != null
+            ? entity.Chapter.ClassId == classId && entity.Chapter.SubjectId == subjectId
+            : entity.SubjectId == subjectId && entity.Subject?.IsChapterIndependent == true &&
+              (!entity.ClassAssignments.Any() || entity.ClassAssignments.Any(a => a.ClassId == classId));
+        if (!matchesScope)
         {
             return false;
         }
 
-        if (chapterIds.Count > 0 && !chapterIds.Contains(entity.ChapterId))
+        if (chapterIds.Count > 0 && !chapterIds.Contains(entity.ChapterId ?? 0))
         {
             return false;
         }
@@ -1034,7 +1043,7 @@ public class AcademicExamMakerService : IAcademicExamMakerService
             Id = entity.Id,
             Type = entity.Type,
             Category = entity.Category,
-            ChapterId = entity.ChapterId,
+            ChapterId = entity.ChapterId ?? 0,
             ChapterName = entity.Chapter?.ChapterName ?? string.Empty,
             ChapterNo = entity.Chapter?.ChapterNo ?? 0,
             DescriptionText = entity.DescriptionText,

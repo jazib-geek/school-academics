@@ -122,6 +122,7 @@ import {
   isObjectiveLanguageKind,
   isLanguageProfile,
   kindsForProfile,
+  languageBodyPrintLines,
   parseBody,
   resolveLanguageBlockMarks,
   structureLabel,
@@ -221,9 +222,9 @@ const docxTextRun = (text, { bold = false, size = null, underline = false } = {}
   return `<w:r>${runProps}<w:t xml:space="preserve">${safeText}</w:t></w:r>`
 }
 
-const docxParagraph = (runs = [], { align = '', spacingAfter = 80 } = {}) => {
+const docxParagraph = (runs = [], { align = '', spacingAfter = 80, rtl = false } = {}) => {
   const jc = align ? `<w:jc w:val="${align}"/>` : ''
-  return `<w:p><w:pPr>${jc}<w:spacing w:after="${spacingAfter}"/></w:pPr>${runs.join('')}</w:p>`
+  return `<w:p><w:pPr>${jc}${rtl ? '<w:bidi/>' : ''}<w:spacing w:after="${spacingAfter}"/></w:pPr>${runs.join('')}</w:p>`
 }
 
 const docxQuestionLine = (label, text, marks = '') =>
@@ -568,6 +569,7 @@ function AcademicExamMakerMinimalPage() {
         value: item.id,
         label: item.subjectName,
         catalogProfile: item.catalogProfile || 'standard',
+        isChapterIndependent: item.isChapterIndependent || false,
       })),
     [subjects],
   )
@@ -585,6 +587,8 @@ function AcademicExamMakerMinimalPage() {
     [subjectOptions, form.subjectId],
   )
   const activeCatalogProfile = selectedSubject?.catalogProfile || 'standard'
+  const isChapterIndependent = selectedSubject?.isChapterIndependent === true
+  const canBrowseCatalog = isChapterIndependent || Boolean(catalogChapterId)
   const isLanguageExamSubject = isLanguageProfile(activeCatalogProfile)
   const languageKindFilterOptions = useMemo(
     () => kindsForProfile(activeCatalogProfile),
@@ -718,6 +722,7 @@ function AcademicExamMakerMinimalPage() {
                 item.question.structureKind,
                 item.question?.bodyJson,
                 item.marks,
+                activeCatalogProfile === 'language',
               )
             : Number(item.marks),
         type: item.question?.type,
@@ -732,7 +737,7 @@ function AcademicExamMakerMinimalPage() {
         structureKind: item.question?.structureKind,
         bodyJson: item.question?.bodyJson,
       })),
-    [isLanguageExamSubject, selectedWithDetails],
+    [isLanguageExamSubject, activeCatalogProfile, selectedWithDetails],
   )
 
   const applyQuestionPrintTweaks = useCallback(
@@ -776,9 +781,9 @@ function AcademicExamMakerMinimalPage() {
       if (!isLanguageExamSubject) return Number(item.marks || 0)
       const kind = item.question?.structureKind
       if (!kind || kind === 'standard') return Number(item.marks || 0)
-      return resolveLanguageBlockMarks(kind, item.question?.bodyJson, item.marks)
+      return resolveLanguageBlockMarks(kind, item.question?.bodyJson, item.marks, activeCatalogProfile === 'language')
     },
-    [isLanguageExamSubject],
+    [isLanguageExamSubject, activeCatalogProfile],
   )
 
   const previewTotalMarks = useMemo(() => {
@@ -950,7 +955,7 @@ function AcademicExamMakerMinimalPage() {
       if (!isLanguageProfile(paperSubjectProfile)) return item
       const kind = item.question?.structureKind
       if (!kind || kind === 'standard') return item
-      const marks = resolveLanguageBlockMarks(kind, item.question?.bodyJson, item.marks)
+      const marks = resolveLanguageBlockMarks(kind, item.question?.bodyJson, item.marks, paperSubjectProfile === 'language')
       return { ...item, marks }
     })
     let configs = mapPaperToSectionConfigs(paper)
@@ -1221,7 +1226,7 @@ function AcademicExamMakerMinimalPage() {
 
   useEffect(() => {
     const loadChaptersForPaper = async () => {
-      if (!form.classId || !form.subjectId) {
+      if (!form.classId || !form.subjectId || isChapterIndependent) {
         setChapters([])
         setCatalogChapterId('')
         return
@@ -1248,7 +1253,7 @@ function AcademicExamMakerMinimalPage() {
     }
 
     void loadChaptersForPaper()
-  }, [form.classId, form.subjectId, getSharedChaptersRequest])
+  }, [form.classId, form.subjectId, isChapterIndependent, getSharedChaptersRequest])
 
   useEffect(() => {
     setPoolFilters((previous) => ({ ...previous, search: '' }))
@@ -1257,7 +1262,7 @@ function AcademicExamMakerMinimalPage() {
 
   useEffect(() => {
     const loadPool = async () => {
-      if (!form.classId || !form.subjectId || !catalogChapterId) {
+      if (!form.classId || !form.subjectId || !canBrowseCatalog) {
         setQuestionPool([])
         return
       }
@@ -1268,7 +1273,7 @@ function AcademicExamMakerMinimalPage() {
         const data = await getExamQuestionPool({
           classId: Number(form.classId),
           subjectId: Number(form.subjectId),
-          chapterIds: [Number(catalogChapterId)],
+          chapterIds: isChapterIndependent ? [] : [Number(catalogChapterId)],
           search: debouncedPoolSearch,
           type: poolFilters.type,
           category: poolFilters.category,
@@ -1294,6 +1299,8 @@ function AcademicExamMakerMinimalPage() {
     poolFilters.type,
     poolFilters.structureKind,
     isLanguageExamSubject,
+    isChapterIndependent,
+    canBrowseCatalog,
   ])
 
   useEffect(() => {
@@ -2134,6 +2141,23 @@ function AcademicExamMakerMinimalPage() {
     }
 
     groupedPreviewQuestions.forEach(([section, questions]) => {
+      if (activeCatalogProfile === 'language') {
+        questions.forEach((question) => {
+          body.push(docxSectionHeadingTable({
+            prefix: `Q ${question.order}:`,
+            body: question.descriptionText,
+            marksText: formatIndividualMarks(question.marks, form.wrapQuestionMarksInParentheses),
+          }))
+          languageBodyPrintLines(question.structureKind, parseBody(question.bodyJson)).forEach((line) => {
+            const rtl = /^[\s\d.()]*[\u0600-\u06ff]/.test(line)
+            String(line).split(/\r?\n/).forEach((text) => body.push(docxParagraph(
+              [docxTextRun(text, { bold: text === 'OR' })],
+              { align: text === 'OR' ? 'center' : rtl ? 'right' : '', rtl },
+            )))
+          })
+        })
+        return
+      }
       const config = sectionConfigMap.get(section)
       const sectionMode = inferSectionDisplayMode(questions)
       const optionalActive =
@@ -2635,6 +2659,8 @@ function AcademicExamMakerMinimalPage() {
                         descriptionText={question.descriptionText}
                         marks={question.marks}
                         partIndex={blockIndex}
+                        questionNumber={isChapterIndependent ? question.order : undefined}
+                        preserveStoredMarks={activeCatalogProfile === 'language'}
                         startNumber={startNumber}
                         rtl={rtl}
                         wrapMarksInParentheses={Boolean(form.wrapQuestionMarksInParentheses)}
@@ -3185,7 +3211,7 @@ function AcademicExamMakerMinimalPage() {
               <button
                 type="button"
                 onClick={openAutoMakerModal}
-                disabled={!hasActiveExamWorkspace || isLanguageExamSubject}
+                disabled={!hasActiveExamWorkspace || isLanguageExamSubject || isChapterIndependent}
                 title={isLanguageExamSubject ? 'Auto maker is for standard subjects only' : undefined}
                 className="rounded border border-orange-500 bg-white px-2 py-1.5 text-xs font-semibold text-orange-600 hover:bg-orange-50 disabled:cursor-not-allowed disabled:opacity-50"
               >
@@ -3617,7 +3643,7 @@ function AcademicExamMakerMinimalPage() {
 
           <div className="shrink-0 border-b border-slate-100 px-4 py-3">
             <div className="flex flex-wrap items-end gap-2">
-              <label className="min-w-[12rem] flex-1 text-xs">
+              {isChapterIndependent ? <p className="min-w-[12rem] flex-1 text-sm text-slate-600">Shared subject bank ? available for {selectedClass?.label}</p> : <label className="min-w-[12rem] flex-1 text-xs">
                 <span className="mb-1 block text-slate-600">Chapter</span>
                 <select
                   value={catalogChapterId}
@@ -3638,7 +3664,7 @@ function AcademicExamMakerMinimalPage() {
                     </option>
                   ))}
                 </select>
-              </label>
+              </label>}
               <select
                 value={poolFilters.category}
                 onChange={(e) => setPoolFilters((p) => ({ ...p, category: e.target.value }))}
@@ -3695,7 +3721,7 @@ function AcademicExamMakerMinimalPage() {
                   value={poolFilters.search}
                   onChange={(e) => setPoolFilters((p) => ({ ...p, search: e.target.value }))}
                   placeholder="Search in chapter…"
-                  disabled={!catalogChapterId}
+                  disabled={!canBrowseCatalog}
                   className="w-full rounded border border-slate-200 py-2 pl-8 pr-8 text-sm disabled:bg-slate-50"
                 />
                 {isPoolLoading ? (
@@ -3709,7 +3735,7 @@ function AcademicExamMakerMinimalPage() {
             {selectedClass && selectedSubject ? (
               <p className="mt-2 text-[11px] text-slate-500">
                 {selectedClass.label} · {selectedSubject.label}
-                {catalogChapterId && poolScoped.length > 0 ? (
+                {canBrowseCatalog && poolScoped.length > 0 ? (
                   <span className="text-slate-400">
                     {' '}
                     · showing {poolScoped.length}
@@ -3774,7 +3800,7 @@ function AcademicExamMakerMinimalPage() {
                   ))}
                 </tbody>
               </table>
-              {!catalogChapterId ? (
+              {!canBrowseCatalog ? (
                 <p className="px-2 py-8 text-center text-sm text-slate-500">Select a chapter to browse questions.</p>
               ) : isPoolLoading ? (
                 <p className="flex items-center justify-center gap-2 px-2 py-8 text-sm text-slate-500">
@@ -3783,7 +3809,7 @@ function AcademicExamMakerMinimalPage() {
                 </p>
               ) : poolScoped.length === 0 ? (
                 <p className="px-2 py-8 text-center text-sm text-slate-500">
-                  {debouncedPoolSearch ? 'No matches in this chapter.' : 'No questions in this chapter.'}
+                  {debouncedPoolSearch ? 'No matching questions.' : 'No questions available for this selection.'}
                 </p>
               ) : null}
             </div>
