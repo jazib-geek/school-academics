@@ -72,6 +72,11 @@ export const receiveStudentFee = async (payload) => {
   return response?.data?.data
 }
 
+export const getFeeReceiveDateContext = async () => {
+  const response = await api.get('/api/student/receive-fee/date-context')
+  return response?.data?.data
+}
+
 export const getStudentLedger = async (studentId) => {
   const response = await api.get(`/api/student/${studentId}/ledger`)
   const rows = response?.data?.data || []

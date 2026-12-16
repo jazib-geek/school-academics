@@ -50,7 +50,8 @@ import {
 import { printFeeReceipts } from '../../../utils/feeReceiptPrint'
 import { FILTER_INPUT_AUTOCOMPLETE_PROPS } from '../../../utils/filterInputProps'
 import { INTEGER_INPUT_ATTRS, readIntegerInput, sanitizeIntegerInput } from '../../../utils/numericInput.js'
-import { clampToPakistanToday, getPakistanTodayIso } from '../../../utils/pakistanDate.js'
+import useFeeReceiveDate from '../../../hooks/useFeeReceiveDate.js'
+import { validateFeeReceiveDate } from '../../../utils/feeReceiveDate.js'
 import { getSecurityDepositProfileInfo } from '../../../utils/studentSecurityDepositDisplay.js'
 import { getCampusLandingPath, hasCampusPermission } from '../../../services/authService'
 import StudentProfileModal from './StudentProfileModal.jsx'
@@ -70,8 +71,6 @@ const initialFilters = {
   pageNumber: 1,
   pageSize: 20,
 }
-
-const getTodayIso = () => getPakistanTodayIso()
 
 const collectStudentContacts = (fatherContact, motherContact) => {
   const father = String(fatherContact || '').trim()
@@ -1282,7 +1281,6 @@ function StudentsPage() {
   const canEditStudent = hasCampusPermission('edit_std')
   const canReceiveFee = hasCampusPermission('submit_fee')
   const canRefundSecurityDeposit = hasCampusPermission('refund_security_deposit')
-  const canReceiveFeePrevDate = hasCampusPermission('submit_fee_prevdate')
   const canViewLedger = hasCampusPermission('trx')
   const canViewLogs = hasCampusPermission('view_activity_logs')
   const canActivateStudent = hasCampusPermission('activate_std')
@@ -1318,7 +1316,10 @@ function StudentsPage() {
   const [paymentMode, setPaymentMode] = useState('Cash')
   const [feeBalance, setFeeBalance] = useState(null)
   const [receiveAmounts, setReceiveAmounts] = useState({})
-  const [receiveDate, setReceiveDate] = useState(() => getTodayIso())
+  const feeDate = useFeeReceiveDate(receiveFeeModal)
+  const receiveDate = feeDate.date
+  const canReceiveFeePrevDate = feeDate.canBackdate
+  const [confirmedReceiveDate, setConfirmedReceiveDate] = useState('')
   const [isFeeSubmitting, setIsFeeSubmitting] = useState(false)
   const [isReceiveConfirmOpen, setIsReceiveConfirmOpen] = useState(false)
   const [receiptResult, setReceiptResult] = useState(null)
@@ -1624,7 +1625,6 @@ function StudentsPage() {
     setManualRcptNo('')
     setFeeBalance(null)
     setReceiveAmounts({})
-    setReceiveDate(getTodayIso())
     setIsFeeBalanceLoading(true)
     try {
       const data = await getStudentFeeBalance(student.reg_Id, {
@@ -1764,9 +1764,8 @@ function StudentsPage() {
   }, [receiveFeeModal])
 
   useEffect(() => {
-    if (!receiveFeeModal) return
-    setReceiveDate(getTodayIso())
-  }, [receiveFeeModal])
+    setIsReceiveConfirmOpen(false)
+  }, [receiveDate, feeDate.ready, canReceiveFeePrevDate])
 
   useEffect(() => {
     if (!profileModal) return
@@ -1873,7 +1872,7 @@ function StudentsPage() {
       }))
       .filter((item) => item.amount > 0)
 
-  const openReceiveFeeConfirm = () => {
+  const openReceiveFeeConfirm = async () => {
     const receivableItems = getReceivableItems()
     if (receivableItems.length === 0) {
       toast.error('Enter receiving amount for at least one row.')
@@ -1885,12 +1884,10 @@ function StudentsPage() {
       return
     }
 
-    // Re-sync to Pakistan "today" unless previous-date permission allows a chosen (non-future) date.
-    if (!canReceiveFeePrevDate) {
-      setReceiveDate(getTodayIso())
-    } else {
-      setReceiveDate((current) => clampToPakistanToday(current))
-    }
+    const current = await feeDate.refreshDate()
+    const dateError = validateFeeReceiveDate(current || {})
+    if (dateError) { toast.error(dateError); return }
+    setConfirmedReceiveDate(current.date)
     setIsReceiveConfirmOpen(true)
   }
 
@@ -1913,10 +1910,15 @@ function StudentsPage() {
     const toastId = 'receive-fee-submit'
     toast.loading('Receiving fee...', { id: toastId })
     try {
-      const effectiveDate = clampToPakistanToday(canReceiveFeePrevDate ? receiveDate : getTodayIso())
-      setReceiveDate(effectiveDate)
+      const current = await feeDate.refreshDate()
+      const dateError = validateFeeReceiveDate(current || {})
+      if (dateError || current.date !== confirmedReceiveDate || receiveDate !== confirmedReceiveDate) {
+        setIsReceiveConfirmOpen(false)
+        throw new Error(dateError || 'The receipt date changed. Check the date and confirm again.')
+      }
       const payload = {
-        date: effectiveDate,
+        date: confirmedReceiveDate,
+        confirmedPakistanToday: current.today,
         paymentMode,
         items: receivableItems.map(({ row, amount }) => ({
           studentId: row.studentId,
@@ -1942,6 +1944,10 @@ function StudentsPage() {
         setReceiptResult(result)
       }
     } catch (error) {
+      if (error?.response?.data?.data?.code === 'fee_date_invalid') {
+        setIsReceiveConfirmOpen(false)
+        await feeDate.refreshDate()
+      }
       toast.error(error?.response?.data?.message || error?.message || 'Could not receive fee.', { id: toastId })
     } finally {
       setIsFeeSubmitting(false)
@@ -3012,27 +3018,24 @@ function StudentsPage() {
                           <td colSpan={4} className="px-3 py-3">
                             <div className="flex flex-wrap items-end gap-4">
                               <label className="flex max-w-xs items-center gap-2 text-sm font-semibold">
-                                Date
+                                Date (PKT)
                                 <span
                                   className="inline-flex"
                                   title={
-                                    canReceiveFeePrevDate
+                                    !feeDate.ready
+                                      ? 'Verifying the current Pakistan date.'
+                                      : canReceiveFeePrevDate
                                       ? undefined
                                       : "You don't have access to receive fee on a previous date."
                                   }
                                 >
                                   <input
                                     type="date"
-                                    value={clampToPakistanToday(receiveDate)}
-                                    max={getTodayIso()}
-                                    onChange={(event) => {
-                                      if (!canReceiveFeePrevDate) {
-                                        setReceiveDate(getTodayIso())
-                                        return
-                                      }
-                                      setReceiveDate(clampToPakistanToday(event.target.value))
-                                    }}
-                                    disabled={isFeeSubmitting || !canReceiveFeePrevDate}
+                                    aria-label="Receipt date (Pakistan)"
+                                    value={receiveDate}
+                                    max={feeDate.today || undefined}
+                                    onChange={(event) => feeDate.selectDate(event.target.value)}
+                                    disabled={isFeeSubmitting || !feeDate.ready || !canReceiveFeePrevDate}
                                     className="h-10 rounded-lg border border-slate-300 px-3 font-normal disabled:cursor-not-allowed disabled:bg-slate-100 disabled:opacity-70"
                                   />
                                 </span>
@@ -3092,11 +3095,18 @@ function StudentsPage() {
                     </table>
                   </div>
 
+                  {feeDate.error ? (
+                    <div role="alert" className="mt-3 text-center text-sm text-rose-700">
+                      {feeDate.error}{' '}
+                      <button type="button" disabled={feeDate.checking || isFeeSubmitting}
+                        onClick={() => void feeDate.refreshDate()} className="font-semibold underline">Retry</button>
+                    </div>
+                  ) : null}
                   <div className="mt-4 flex justify-center">
                     <button
                       type="button"
                       onClick={openReceiveFeeConfirm}
-                      disabled={!hasReceiveAmount || isFeeSubmitting}
+                      disabled={!hasReceiveAmount || isFeeSubmitting || !feeDate.ready || feeDate.checking}
                       className="inline-flex items-center gap-2 rounded-lg bg-[var(--campus-primary)] px-6 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-[#34457c] disabled:cursor-not-allowed disabled:bg-slate-300"
                     >
                       {isFeeSubmitting ? <Loader2 size={16} className="animate-spin" /> : null}
@@ -3130,7 +3140,7 @@ function StudentsPage() {
                   </div>
 
                   <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
-                    Date: <span className="font-semibold text-slate-900">{formatPakistanDateDisplay(clampToPakistanToday(receiveDate))}</span>
+                    Date: <span className="font-semibold text-slate-900">{formatPakistanDateDisplay(confirmedReceiveDate)}</span>
                     <span className="mx-2 text-slate-300">|</span>
                     Payment Mode: <span className="font-semibold text-slate-900">{paymentMode === 'Online' ? 'Online' : 'Cash'}</span>
                   </div>

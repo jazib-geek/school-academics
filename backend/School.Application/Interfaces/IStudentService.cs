@@ -12,6 +12,8 @@ public interface IStudentService
 
     Task<ReceiveStudentFeeResponseDto> ReceiveFeeAsync(ReceiveStudentFeeRequestDto request, int? userId);
 
+    Task<FeeReceiveDateContextDto> GetFeeReceiveDateContextAsync(int? userId);
+
     Task<StudentAdmissionLookupsDto> GetAdmissionLookupsAsync(CancellationToken cancellationToken = default);
 
     Task<int> GetNextFamilyCodeAsync(CancellationToken cancellationToken = default);

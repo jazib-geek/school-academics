@@ -25,6 +25,7 @@ public static class ActivityLogTypes
     public const string EmployeeAttendanceChangeRequestRejected = "EmployeeAttendanceChangeRequestRejected";
     public const string FeeReceiptVoid = "FeeReceiptVoid";
     public const string FeeReceiptEdit = "FeeReceiptEdit";
+    public const string FeeReceiptReceive = "FeeReceiptReceive";
     public const string StationeryPurchase = "StationeryPurchase";
     public const string StationeryHandover = "StationeryHandover";
     public const string EmployeeSalaryComponentEdit = "EmployeeSalaryComponentEdit";

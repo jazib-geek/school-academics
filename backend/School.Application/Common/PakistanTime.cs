@@ -14,7 +14,9 @@ public static class PakistanTime
     public static DateOnly Tomorrow => Today.AddDays(1);
 
     /// <summary>Current date/time in Pakistan (Asia/Karachi). Use for attendance/enrollment timestamps.</summary>
-    public static DateTime Now => TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, PakistanZone);
+    public static DateTime Now => FromUtc(DateTime.UtcNow);
+
+    public static DateTime FromUtc(DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(utc, PakistanZone);
 
     /// <summary>Converts a Pakistan wall-clock time to UTC (Kind = Utc).</summary>
     public static DateTime ToUtc(DateTime pakistanLocal) =>

@@ -1,5 +1,31 @@
 # Deploy (API + UI) — not a monorepo on GitHub
 
+## Fee receipt Pakistan dates (16 December 2026)
+
+Deploy the API and frontend together for this fix (API first), then reload cashier tabs. Older cached web forms are rejected with an explicit reload message until refreshed; HTTP submissions must include the verified Pakistan confirmation day. Direct C# desktop callers retain their shared date contract and still undergo service-side date/permission validation. No database migration or historical receipt correction is part of this change. No production deployment was performed by the local verification checks.
+
+The Receive Fee textbox obtains Pakistan today and fresh cashier permissions from the authenticated, non-cacheable `GET /api/student/receive-fee/date-context`. It refreshes when opened, on focus/visibility return, at Pakistan midnight, at most every minute while open, and before confirmation/submission. A failed lookup blocks collection with a Retry action; it never guesses using the cashier PC's calendar. An untouched default advances to today, including for backdating users; only an explicitly chosen backdate is retained.
+
+The POST sends the exact textbox `date` as `YYYY-MM-DD`, plus `confirmedPakistanToday` to detect a midnight race even for authorized backdating. The API rechecks the active user's receiving/backdating grants and Pakistan today, including immediately before inserting inside the transaction. Missing dates, timestamps/offsets, future dates, and unauthorized previous dates are rejected; dates are never silently replaced. A date conflict returns HTTP 409 with `data.code = fee_date_invalid`, refreshes the modal, and requires a new confirmation without automatically retrying a payment. Old cashier clients also cannot backdate through the API.
+
+Successful receipts stage a `FeeReceiptReceive` audit entry in the same transaction, recording the submitted/saved date, Pakistan receipt time, verified confirmation day, and backdating permission. The response, receipt print date, and notification link use that saved calendar date. Existing receipt edit/void flows remain separate.
+
+Regression checks (local only, from `backend` unless noted):
+
+```powershell
+dotnet build tools/FeeReceiptDateChecks/FeeReceiptDateChecks.csproj --artifacts-path .codex-build/fee-date -m:1
+dotnet .codex-build/fee-date/bin/FeeReceiptDateChecks/debug/FeeReceiptDateChecks.dll
+# From frontend:
+node --test tests/feeReceiveDate.test.mjs
+npm run build -- --outDir ../backend/.codex-build/fee-date-frontend
+# Back in backend; uses isolated headless Chrome and intercepts every API request:
+node tools/FeeReceiptDateChecks/browser-smoke.mjs
+```
+
+The C# checks create/drop a randomly named database only after verifying the configured SQL server is local; they never run against a hosted campus. They reproduce 16 December at 08:11 PKT with a UTC-8 host date, test midnight before/during submission, fresh permissions and manual backdating, and verify stored/returned/audited dates plus transaction rollback. Browser evidence and build/check logs are retained under `artifacts/fee-date-investigation` in the workspace root. The original read-only GT investigation is `gt-receipts-5031-5032-readonly.json` there.
+
+The signed-in Demo browser checks also passed all 24 checks against the isolated local API and actual `dbSoftelligentSchoolDemo` data. They verified the disabled cashier field with a deliberately wrong browser clock/timezone, actual saved/printed dates, midnight confirmation cancellation, real HTTP 409 handling, lookup failure/recovery, and live grant/revocation of backdating permission. Evidence is `demo-edge-cases.json` and `demo-cashier-date.png`. The Rs 1 test receipts were voided, the original family balance restored, the temporary cashier disabled, and the original login restored. These checks wrote only to Demo; the GT investigation remained read-only. Direct SQL from the Windows legacy client encountered a TLS handshake timeout, so persistence was verified through independent receipt search/reprint API database reads.
+
 ## Employee notifications on Plesk: App_Data credential
 
 **Database rollout completed on 5 December 2026 at 14:49 PKT, explicitly requested by the user.** Both separate migrations, `20261205082415_AddSubjectMasterIsActive` and `20261205090000_AddEmployeePush`, were applied and verified on all 10 hosted campuses: citi, dc, demo, gt, main, mc, mt, nc, pc and wtl. The independent subject change stays in its own migration/history entry. The local SQL Express database and AcademicContext were outside this rollout. API/frontend deployment and credential upload remain with the user; delivery was not enabled. Audit: `artifacts/employee-push-migration-20261205-094917.json`; log: `employee-push-production-migration.log`.

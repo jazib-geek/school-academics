@@ -1,11 +1,23 @@
+using System.Text.Json.Serialization;
+using School.Application.Common;
+
 namespace School.Application.DTOs;
 
 public class ReceiveStudentFeeRequestDto
 {
+    [JsonConverter(typeof(FeeReceiptDateJsonConverter))]
     public DateTime Date { get; set; }
+    public string? ConfirmedPakistanToday { get; set; }
     public string? ManualRcptNo { get; set; }
     public string? PaymentMode { get; set; }
     public List<ReceiveStudentFeeItemDto> Items { get; set; } = [];
+}
+
+public class FeeReceiveDateContextDto
+{
+    public string Today { get; set; } = string.Empty;
+    public bool CanReceivePreviousDate { get; set; }
+    public long MillisecondsUntilMidnight { get; set; }
 }
 
 public class ReceiveStudentFeeItemDto

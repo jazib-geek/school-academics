@@ -18,6 +18,7 @@ public class StudentService : IStudentService
     private readonly ICampusNotificationService _notificationService;
     private readonly IStudentSecurityDepositService _securityDepositService;
     private readonly IObjectStorageService _objectStorage;
+    private readonly TimeProvider _timeProvider;
 
     private const long MaxProfileImageBytes = 200 * 1024;
     private const int MaxProfileImportFiles = 50;
@@ -30,7 +31,8 @@ public class StudentService : IStudentService
         IActivityLogService activityLogService,
         ICampusNotificationService notificationService,
         IStudentSecurityDepositService securityDepositService,
-        IObjectStorageService objectStorage)
+        IObjectStorageService objectStorage,
+        TimeProvider? timeProvider = null)
     {
         _context = context;
         _tenantContext = tenantContext;
@@ -38,6 +40,7 @@ public class StudentService : IStudentService
         _notificationService = notificationService;
         _securityDepositService = securityDepositService;
         _objectStorage = objectStorage;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public async Task<PagedResultDto<StudentListItemDto>> GetStudentsAsync(StudentListFilterDto filter)
@@ -335,6 +338,35 @@ public class StudentService : IStudentService
         };
     }
 
+    private async Task<(string Username, bool CanBackdate)> ResolveFeeReceiverAsync(int? userId)
+    {
+        var user = await _context.Users.AsNoTracking()
+            .Where(x => x.ID == userId && x.IsActive == true)
+            .Select(x => new { x.Username, x.IsSuperAdmin }).SingleOrDefaultAsync();
+        if (user is null || string.IsNullOrWhiteSpace(user.Username))
+            throw new UnauthorizedAccessException("An active campus cashier is required.");
+
+        var rights = await _context.UserRights.AsNoTracking()
+            .Where(x => x.UserName == user.Username && x.HasAccess == true &&
+                (x.ModuleCode == "submit_fee" || x.ModuleCode == "submit_fee_prevdate"))
+            .Select(x => x.ModuleCode).ToListAsync();
+        if (!user.IsSuperAdmin && !rights.Contains("submit_fee"))
+            throw new UnauthorizedAccessException("You do not have permission to receive fee.");
+        return (user.Username.Trim(), user.IsSuperAdmin || rights.Contains("submit_fee_prevdate"));
+    }
+
+    public async Task<FeeReceiveDateContextDto> GetFeeReceiveDateContextAsync(int? userId)
+    {
+        var receiver = await ResolveFeeReceiverAsync(userId);
+        var now = PakistanTime.FromUtc(_timeProvider.GetUtcNow().UtcDateTime);
+        return new FeeReceiveDateContextDto
+        {
+            Today = now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            CanReceivePreviousDate = receiver.CanBackdate,
+            MillisecondsUntilMidnight = (long)(now.Date.AddDays(1) - now).TotalMilliseconds
+        };
+    }
+
     public async Task<ReceiveStudentFeeResponseDto> ReceiveFeeAsync(ReceiveStudentFeeRequestDto request, int? userId)
     {
         var submittedItems = request.Items
@@ -373,19 +405,12 @@ public class StudentService : IStudentService
             throw new InvalidOperationException("Manual receipt receiving is allowed for one student only.");
         }
 
-        // Always resolve "today" and the receipt clock in Pakistan time (Plesk/server TZ can drift).
-        var pakistanNow = PakistanTime.Now;
-        var pakistanToday = PakistanTime.Today.ToDateTime(TimeOnly.MinValue);
-        var date = request.Date == default
-            ? pakistanToday
-            : new DateTime(request.Date.Year, request.Date.Month, request.Date.Day);
-        // Never store a future calendar day relative to Pakistan (bad client/server clocks).
-        if (date > pakistanToday)
-        {
-            date = pakistanToday;
-        }
-        var time = pakistanNow.ToString("h:mm tt", CultureInfo.InvariantCulture);
-        var receivedBy = await ResolveReceivedByAsync(userId);
+        // Recheck database permissions on every submission, including old/cached clients.
+        // One Pakistan clock snapshot validates the textbox date and stamps the receipt.
+        var receiver = await ResolveFeeReceiverAsync(userId);
+        var pakistanNow = PakistanTime.FromUtc(_timeProvider.GetUtcNow().UtcDateTime);
+        var date = FeeReceiptDate.Validate(request.Date, pakistanNow, receiver.CanBackdate, request.ConfirmedPakistanToday);
+        var receivedBy = receiver.Username;
 
         await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
 
@@ -462,6 +487,11 @@ public class StudentService : IStudentService
         for (var i = 0; i < studentIds.Count; i++)
             receiptIdByStudent[studentIds[i]] = receiptIds[i];
 
+        // Balance queries/locks can span midnight. Revalidate immediately before
+        // inserting; a rejection rolls back even the receipt-number allocation.
+        pakistanNow = PakistanTime.FromUtc(_timeProvider.GetUtcNow().UtcDateTime);
+        date = FeeReceiptDate.Validate(request.Date, pakistanNow, receiver.CanBackdate, request.ConfirmedPakistanToday);
+        var time = pakistanNow.ToString("h:mm tt", CultureInfo.InvariantCulture);
         var insertedRows = submittedItems.Select(item =>
         {
             var student = studentLookup[item.StudentId];
@@ -490,6 +520,22 @@ public class StudentService : IStudentService
         _context.FeeAndFundCollections.AddRange(insertedRows);
         await _context.SaveChangesAsync();
         await _securityDepositService.RecordDepositsFromReceiveAsync(insertedRows, receivedBy);
+        foreach (var receipt in insertedRows.GroupBy(x => x.RcptID))
+        {
+            await _activityLogService.WriteAsync(
+                ActivityLogTypes.FeeReceiptReceive, ActivityLogEntityTypes.FeeReceipt,
+                receipt.Key, $"Receipt {receipt.Key}", userId,
+                new
+                {
+                    source = "receive-fee", transactionId,
+                    submittedDate = request.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                    confirmedPakistanToday = request.ConfirmedPakistanToday,
+                    savedDate = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                    pakistanNow, canReceivePreviousDate = receiver.CanBackdate,
+                    totalReceived = receipt.Sum(x => x.Recieved ?? 0)
+                });
+        }
+        await _context.SaveChangesAsync();
         await transaction.CommitAsync();
 
         var response = new ReceiveStudentFeeResponseDto

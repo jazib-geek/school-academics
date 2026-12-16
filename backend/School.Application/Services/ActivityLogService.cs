@@ -184,6 +184,7 @@ public class ActivityLogService : IActivityLogService
                 new ActivityLogTypeOptionDto { Value = ActivityLogTypes.EmployeeAttendanceChangeRequestRejected, Label = "Attendance change rejected" },
                 new ActivityLogTypeOptionDto { Value = ActivityLogTypes.FeeReceiptVoid, Label = "Fee receipt void" },
                 new ActivityLogTypeOptionDto { Value = ActivityLogTypes.FeeReceiptEdit, Label = "Fee receipt edit" },
+                new ActivityLogTypeOptionDto { Value = ActivityLogTypes.FeeReceiptReceive, Label = "Fee received" },
                 new ActivityLogTypeOptionDto { Value = ActivityLogTypes.StationeryPurchase, Label = "Stationery purchase" },
                 new ActivityLogTypeOptionDto { Value = ActivityLogTypes.StationeryHandover, Label = "Stationery handover" },
                 new ActivityLogTypeOptionDto { Value = ActivityLogTypes.EmployeeSalaryComponentEdit, Label = "Salary adjustment edit" },

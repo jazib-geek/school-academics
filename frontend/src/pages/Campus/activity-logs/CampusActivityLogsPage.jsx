@@ -114,6 +114,7 @@ const ACTIVITY_LABELS = {
   EmployeeAttendanceImport: 'Attendance import',
   FeeReceiptVoid: 'Fee receipt void',
   FeeReceiptEdit: 'Fee receipt edit',
+  FeeReceiptReceive: 'Fee received',
   StationeryPurchase: 'Stationery purchase',
   StationeryHandover: 'Stationery handover',
   EmployeeSalaryComponentEdit: 'Salary adjustment edit',

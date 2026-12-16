@@ -61,17 +61,49 @@ public class StudentController : ControllerBase
         }
     }
 
+    private int? FeeReceiverId =>
+        User.FindFirst("App") == null && User.FindFirst("AuthSource") == null &&
+        string.IsNullOrEmpty(User.FindFirst("FamilyID")?.Value) &&
+        !string.IsNullOrEmpty(User.FindFirst("Campus")?.Value) &&
+        int.TryParse(User.FindFirst("FamilyDbId")?.Value, out var id) && id > 0 ? id : null;
+
+    [HttpGet("receive-fee/date-context")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> GetFeeReceiveDateContext()
+    {
+        if (FeeReceiverId is not int userId) return Forbid();
+        try
+        {
+            return Ok(ApiResponse<FeeReceiveDateContextDto>.SuccessResponse(
+                await _studentService.GetFeeReceiveDateContextAsync(userId)));
+        }
+        catch (UnauthorizedAccessException) { return Forbid(); }
+    }
+
     [HttpPost("receive-fee")]
     public async Task<IActionResult> ReceiveFee([FromBody] ReceiveStudentFeeRequestDto request)
     {
+        if (FeeReceiverId is not int userId) return Forbid();
         try
         {
-            int? userId = int.TryParse(User.FindFirst("FamilyDbId")?.Value, out var parsedUserId)
-                ? parsedUserId
-                : null;
-
+            // Cached older web forms must reload rather than submit a date that
+            // was never checked against the new server-authoritative calendar.
+            if (string.IsNullOrWhiteSpace(request.ConfirmedPakistanToday))
+            {
+                var context = await _studentService.GetFeeReceiveDateContextAsync(userId);
+                throw new FeeReceiptDateException("This fee form is outdated. Reload the page and confirm the Pakistan date before receiving fee.", context.Today);
+            }
             var result = await _studentService.ReceiveFeeAsync(request, userId);
             return Ok(ApiResponse<ReceiveStudentFeeResponseDto>.SuccessResponse(result));
+        }
+        catch (UnauthorizedAccessException) { return Forbid(); }
+        catch (FeeReceiptDateException ex)
+        {
+            return Conflict(new ApiResponse<object>
+            {
+                Success = false, Message = ex.Message,
+                Data = new { code = "fee_date_invalid", today = ex.Today }
+            });
         }
         catch (KeyNotFoundException ex)
         {
