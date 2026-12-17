@@ -202,6 +202,8 @@ public static class PermissionCatalog
         Add("manage_employee_announcements", "Manage Employee Announcements", "Employee");
 
         Add("manage_fee_followup", "Fee Followup", "Fee");
+        Add("view_parent_complaints", "View Parent Complaints", "Family Portal");
+        Add("manage_parent_complaints", "Manage Parent Complaints", "Family Portal");
 
         return items
             .Select((item, index) => new Permission

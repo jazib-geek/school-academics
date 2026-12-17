@@ -14,6 +14,7 @@ import {
   Upload,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { ComplaintSettingsPanel } from '../../../components/campus/ComplaintControls.jsx'
 import CampusShell from '../../../components/campus/CampusShell.jsx'
 import FeeReminderNoticeTemplatesSection from '../../../components/campus/FeeReminderNoticeTemplatesSection.jsx'
 import {
@@ -50,6 +51,7 @@ const CLEAN_SHEET_BONUS_NAME = 'Clean sheet bonus'
 const CLEAN_SHEET_BONUS_DESCRIPTION = 'Paid for a month with no late comings and no absences.'
 
 const SETTINGS_SECTIONS = [
+  { id: 'parent-app', label: 'Parent app', icon: Mail },
   { id: 'general', label: 'School profile', icon: Building2 },
   { id: 'contact', label: 'Contact & address', icon: Phone },
   { id: 'session', label: 'Academic session', icon: CalendarRange },
@@ -368,6 +370,7 @@ function CampusProfileSettingsPage() {
 
   const renderSection = () => {
     switch (activeSection) {
+      case 'parent-app': return <ComplaintSettingsPanel />
       case 'general':
         return (
           <SettingsCard title="School profile" description="Name and logo shown on reports, receipts, and the app header.">
@@ -690,7 +693,7 @@ function CampusProfileSettingsPage() {
     }
   }
 
-  const showSaveBar = activeSection !== 'notices' || isDirty
+  const showSaveBar = activeSection !== 'parent-app' && (activeSection !== 'notices' || isDirty)
 
   return (
     <CampusShell headerContext="Institute Settings">

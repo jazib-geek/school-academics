@@ -10,15 +10,18 @@ namespace School.Application.Services;
 public class StudentLeaveApplicationService : IStudentLeaveApplicationService
 {
     private readonly AppDbContext _context;
+    private readonly ParentPushService _parentPush;
     private readonly IAttendanceService _attendanceService;
     private readonly ICampusNotificationService _notificationService;
 
     public StudentLeaveApplicationService(
         AppDbContext context,
         IAttendanceService attendanceService,
-        ICampusNotificationService notificationService)
+        ICampusNotificationService notificationService,
+        ParentPushService parentPush)
     {
         _context = context;
+        _parentPush = parentPush;
         _attendanceService = attendanceService;
         _notificationService = notificationService;
     }
@@ -245,7 +248,11 @@ public class StudentLeaveApplicationService : IStudentLeaveApplicationService
         if (string.IsNullOrEmpty(reviewer))
             throw new ArgumentException("Reviewer identity is required.");
 
-        var entity = await _context.StudentLeaveApplications
+        return await _context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+        _context.ChangeTracker.Clear();
+        await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+        var entity = await _context.StudentLeaveApplications.AsNoTracking()
             .FirstOrDefaultAsync(x => x.Id == id, cancellationToken)
             ?? throw new KeyNotFoundException("Leave request not found.");
 
@@ -264,6 +271,12 @@ public class StudentLeaveApplicationService : IStudentLeaveApplicationService
             ? StudentAttendanceStatuses.Leave
             : StudentAttendanceStatuses.Absent;
 
+        var claimed = await _context.StudentLeaveApplications
+            .Where(x => x.Id == id && x.Status == StudentLeaveApplicationStatuses.Pending)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.Status,
+                approve ? StudentLeaveApplicationStatuses.Approved : StudentLeaveApplicationStatuses.Rejected), cancellationToken);
+        if (claimed != 1) throw new InvalidOperationException("This leave request has already been processed.");
+        _context.Attach(entity);
         await _attendanceService.SetStudentStatusForDateAsync(
             entity.StudentId,
             entity.LeaveDate.ToDateTime(TimeOnly.MinValue),
@@ -276,13 +289,16 @@ public class StudentLeaveApplicationService : IStudentLeaveApplicationService
         entity.ReviewedByUserKey = reviewer;
         entity.ReviewNote = NormalizeDetails(request?.ReviewNote);
 
+        await _parentPush.QueueLeaveDecisionAsync(entity, cancellationToken);
         await _context.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         return new CampusLeaveDecisionResultDto
         {
             Id = entity.Id,
             Status = entity.Status,
         };
+        });
     }
 
     private async Task EnsureFamilyStudentAsync(

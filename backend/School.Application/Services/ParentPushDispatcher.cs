@@ -27,12 +27,18 @@ public class ParentPushDispatcher(AppDbContext db, IParentPushSender sender)
             var delivery = await db.Set<School.Infrastructure.Entities.ParentPushDelivery>()
                 .AsNoTracking()
                 .Include(d => d.Device).Include(d => d.Push).ThenInclude(p => p.Announcement)
+                .Include(d => d.Push).ThenInclude(p => p.LeaveApplication)
                 .SingleAsync(d => d.Id == id, ct);
             var device = delivery.Device;
             var familyActive = await db.StudentFamilyDetails.AnyAsync(f => f.ID == device.FamilyDbId
                 && f.IsActive != false && db.Students.Any(s => s.Family_Code == f.FamilyID && s.IsActive == true), ct);
             var expired = delivery.Push.CreatedAtUtc < now.AddDays(-1);
             var isDiary = delivery.Push.DiaryClassId != null;
+            var leave = delivery.Push.LeaveApplication;
+            var leaveAvailable = leave != null && (leave.Status == "approved" || leave.Status == "rejected")
+                && await db.Students.AnyAsync(s => s.Reg_Id == leave.StudentId && s.IsActive == true
+                    && db.StudentFamilyDetails.Any(f => f.ID == device.FamilyDbId
+                        && f.FamilyID == leave.FamilyId && f.FamilyID == s.Family_Code), ct);
             if (isDiary)
             {
                 // A sibling chosen when queuing may have transferred since then.
@@ -44,7 +50,7 @@ public class ParentPushDispatcher(AppDbContext db, IParentPushSender sender)
                     where family.ID == device.FamilyDbId && family.IsActive != false
                     select (int?)student.Reg_Id).MinAsync(ct);
             }
-            var contentAvailable = isDiary
+            var contentAvailable = delivery.Push.LeaveApplicationId != null ? leaveAvailable : isDiary
                 ? await db.ClassDiaries.AnyAsync(d => d.ClassID == delivery.Push.DiaryClassId
                     && d.Date == delivery.Push.DiaryDate && d.ImgURL != null && d.ImgURL != "", ct)
                     && delivery.StudentId != null
@@ -57,7 +63,10 @@ public class ParentPushDispatcher(AppDbContext db, IParentPushSender sender)
             }
             else
             {
-                var result = isDiary
+                var result = leave != null
+                    ? await sender.SendLeaveDecisionAsync(device.Token, delivery.Push.Title, campus,
+                        leave.Id, leave.StudentId, device.FamilyDbId, leave.Status, leave.LeaveDate, ct)
+                    : isDiary
                     ? await sender.SendDiaryAsync(device.Token, delivery.Push.Title, campus,
                         delivery.Push.DiaryClassId!.Value, delivery.Push.DiaryDate!.Value,
                         delivery.StudentId!.Value, device.FamilyDbId, ct)

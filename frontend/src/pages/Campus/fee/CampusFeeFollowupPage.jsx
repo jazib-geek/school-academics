@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { History, Loader2, PhoneCall, Plus, Printer, RefreshCw, X } from 'lucide-react'
+import { Clock3, History, Loader2, PhoneCall, Plus, Printer, Quote, RefreshCw, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { sortClassesByCustomOrder } from '../../../services/classSort.js'
 import CampusShell from '../../../components/campus/CampusShell.jsx'
@@ -7,28 +7,47 @@ import CampusReportPrintHeader from '../../../components/campus/CampusReportPrin
 import { CAMPUS_REPORT_PRINT_STYLES } from '../../../utils/campusReportPrint.js'
 import { REMINDERS_CHANGED_EVENT } from '../../../hooks/useReminderAlarms.jsx'
 import { getFeeFollowupHistory, getFeeFollowupStudents, saveFeeFollowup } from '../../../services/feeFollowupService.js'
-import { FOLLOWUP_OUTCOMES, groupFeeFollowups, latestFollowups, matchesFollowupFilter, pakistanToday, studentBalance } from './feeFollowupUtils.js'
+import { FOLLOWUP_OUTCOMES, groupFeeFollowups, matchesFollowupFilter, pakistanToday, studentBalance } from './feeFollowupUtils.js'
 import './feeFollowupPrint.css'
 
 const money = (n) => Number(n || 0).toLocaleString('en-PK', { maximumFractionDigits: 2 })
 const dateLabel = (value) => value ? new Date(`${value}T12:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'
 const inputClass = 'w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-800'
 const errorMessage = (err) => err?.response?.data?.message || 'Unable to complete the request. Please try again.'
+const cleanClassLabel = (value) => String(value ?? '').replace(/[\s\-–—]+$/u, '').trim() || 'Unassigned'
 
-function LastContact({ entry, today }) {
-  if (!entry) return <span className="text-slate-400">No followup yet</span>
-  return <div className="space-y-1 text-xs">
-    <div className="font-semibold text-slate-700">{dateLabel(entry.contactDate)} · {entry.outcome}</div>
-    <div className="whitespace-pre-wrap break-words text-slate-600">{entry.notes}</div>
-    <div className="text-slate-400">By {entry.createdByName}</div>
-    {entry.commitmentDate && <div className={`font-semibold ${entry.commitmentDate < today ? 'text-rose-700' : entry.commitmentDate === today ? 'text-amber-700' : 'text-blue-700'}`}>
+const pillClass = 'inline-flex max-w-full items-center rounded-full px-2.5 py-1 text-[11px] font-semibold leading-4'
+const groupContact = (group) => group.familyId ? group.lastFamilyFollowup : group.members[0].lastStudentFollowup
+
+function ContactStatus({ entry }) {
+  const tone = !entry ? 'bg-slate-100 text-slate-600' : entry.outcome === 'Resolved' ? 'bg-emerald-50 text-emerald-700' : ['No answer', 'Financial difficulty', 'Disputed balance'].includes(entry.outcome) ? 'bg-amber-50 text-amber-800' : 'bg-indigo-50 text-indigo-700'
+  return <span className={`${pillClass} ${tone}`}>{entry ? entry.outcome : 'No contact yet'}</span>
+}
+
+function LastContact({ entry, today, featured = false }) {
+  if (!entry) return <div className="space-y-2"><ContactStatus /><p className="text-sm text-slate-500">No followup recorded yet. Record a family followup after contacting the parent.</p></div>
+  const author = entry.createdByName || 'Staff'
+  const initials = author.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase()
+  return <div className={featured ? 'flex flex-1 flex-col gap-3 text-xs' : 'space-y-3 text-xs'}>
+    <div className="flex flex-wrap items-center gap-2"><ContactStatus entry={entry} /><span className={`${pillClass} bg-white text-slate-600 ring-1 ring-inset ring-slate-200`}>Last recorded · {dateLabel(entry.contactDate)}</span>{!featured && <span className="text-slate-500">By {author}</span>}</div>
+    {featured ? <figure aria-label="Recorded followup note" className="m-0 flex min-h-44 flex-1 flex-col rounded-xl border border-slate-200 border-l-4 border-l-indigo-300 bg-white p-4 shadow-sm print:shadow-none">
+      <div className="mb-3 flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-slate-400"><Quote size={15} aria-hidden="true" className="text-indigo-300" />Contact note</div>
+      <blockquote className="m-0 flex-1 whitespace-pre-wrap break-words text-[15px] font-medium leading-7 text-slate-800">{entry.notes}</blockquote>
+      <figcaption className="mt-5 flex items-start gap-2.5 border-t border-slate-100 pt-3">
+        <span aria-hidden="true" className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-indigo-50 text-[11px] font-bold text-indigo-600">{initials}</span>
+        <div className="min-w-0"><div className="break-words text-xs text-slate-500">Recorded by <span className="font-semibold text-slate-700">{author}</span></div>
+          {entry.createdAtUtc && <div className="mt-1 flex items-start gap-1 text-[11px] leading-4 text-slate-400"><Clock3 size={12} aria-hidden="true" className="mt-0.5 shrink-0" /><time dateTime={`${entry.createdAtUtc.replace(/Z$/, '')}Z`}>{new Date(`${entry.createdAtUtc.replace(/Z$/, '')}Z`).toLocaleString('en-GB', { timeZone: 'Asia/Karachi', dateStyle: 'medium', timeStyle: 'short' })} PKT</time></div>}
+        </div>
+      </figcaption>
+    </figure> : <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-800">{entry.notes}</p>}
+    {entry.commitmentDate && <div className={`${pillClass} ${entry.commitmentDate < today ? 'bg-rose-50 text-rose-700' : entry.commitmentDate === today ? 'bg-amber-50 text-amber-800' : 'bg-blue-50 text-blue-700'}`}>
       {entry.commitmentDate < today ? 'Overdue' : entry.commitmentDate === today ? 'Due today' : 'Committed'}: {dateLabel(entry.commitmentDate)}{entry.committedAmount != null ? ` · Rs ${money(entry.committedAmount)}` : ''}
     </div>}
   </div>
 }
 
 function FollowupDialog({ group, initialStudentId, onClose, onSaved, today }) {
-  const [scope, setScope] = useState(initialStudentId ? String(initialStudentId) : 'family')
+  const scope = initialStudentId ? String(initialStudentId) : 'family'
   const [contactDate, setContactDate] = useState(today)
   const [outcome, setOutcome] = useState('Contacted')
   const [notes, setNotes] = useState('')
@@ -101,10 +120,7 @@ function FollowupDialog({ group, initialStudentId, onClose, onSaved, today }) {
       <div className="grid gap-4 p-4 md:grid-cols-2">
         <form onSubmit={submit} className="space-y-2.5">
           <fieldset disabled={saving} className="space-y-2.5">
-            <label className="block text-xs font-medium">Followup for<select className={`${inputClass} mt-1`} value={scope} onChange={(e) => setScope(e.target.value)}>
-              {group.familyId && <option value="family">Whole family</option>}
-              {sortClassesByCustomOrder(group.members).map((s) => <option key={s.studentId} value={s.studentId}>{s.fullName} (#{s.studentId})</option>)}
-            </select></label>
+            <div className="rounded-lg bg-indigo-50 px-3 py-2 text-xs font-medium text-indigo-800">{group.familyId ? `Whole family · ${group.members.length} ${group.members.length === 1 ? 'student' : 'students'}` : group.members[0].fullName}</div>
             <label className="block text-xs font-medium">Contact date<input type="date" required max={today} className={`${inputClass} mt-1`} value={contactDate} onChange={(e) => setContactDate(e.target.value)} /></label>
             <label className="block text-xs font-medium">Outcome<select className={`${inputClass} mt-1`} value={outcome} onChange={(e) => { setOutcome(e.target.value); if (e.target.value === 'Resolved') { setCommitmentDate(''); setAmount('') } }}>
               {FOLLOWUP_OUTCOMES.map((value) => <option key={value}>{value}</option>)}
@@ -115,7 +131,7 @@ function FollowupDialog({ group, initialStudentId, onClose, onSaved, today }) {
               {commitmentDate && <label className="mt-3 block text-xs font-medium">Promised amount (optional)<input type="number" min="0.01" max="999999999" step="0.01" className={`${inputClass} mt-1`} value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Rs" /></label>}
               <p className="mt-2 text-xs text-blue-800">A date creates a personal reminder at 9:00 AM Pakistan time (immediately if that time has passed today).</p>
             </div>}
-            <p className="text-xs text-slate-500">Saving keeps the history and completes earlier pending reminders for this same scope. Family and student commitments are tracked separately. Resolved is a contact outcome; it does not change the fee ledger.</p>
+            <p className="text-xs text-slate-500">Saving keeps the contact history and completes earlier pending reminders for this {group.familyId ? 'family' : 'account'}. Resolved is a contact outcome; it does not change the fee ledger.</p>
             {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
             <button type="submit" className="flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--campus-primary)] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{saving && <Loader2 size={16} className="animate-spin" />}Save followup</button>
           </fieldset>
@@ -150,7 +166,6 @@ export default function CampusFeeFollowupPage() {
   const [search, setSearch] = useState('')
   const [className, setClassName] = useState('')
   const [filter, setFilter] = useState('all')
-  const [includeCleared, setIncludeCleared] = useState(false)
   const [dialog, setDialog] = useState(null)
   const openerRef = useRef(null)
   const detailRef = useRef(null)
@@ -161,7 +176,7 @@ export default function CampusFeeFollowupPage() {
   useEffect(() => {
     const controller = new AbortController()
     getFeeFollowupStudents({ allTime, month: Number(month), year: Number(year) }, controller.signal)
-      .then((data) => { if (!controller.signal.aborted) { setRows(data); setError(''); setLoading(false) } })
+      .then((data) => { if (!controller.signal.aborted) { setRows(data.map((row) => ({ ...row, className: cleanClassLabel(row.className) }))); setError(''); setLoading(false) } })
       .catch((err) => { if (!controller.signal.aborted) { setRows([]); setError(errorMessage(err)); setLoading(false) } })
     return () => controller.abort()
   }, [reload, allTime, month, year])
@@ -169,12 +184,12 @@ export default function CampusFeeFollowupPage() {
   const groups = useMemo(() => groupFeeFollowups(rows, feeType), [rows, feeType])
   const classes = useMemo(() => sortClassesByCustomOrder([...new Set(rows.map((s) => s.className))].map((className) => ({ className }))).map((row) => row.className), [rows])
   const filtered = useMemo(() => groups.filter((group) => {
-    if (!includeCleared && group.balance <= 0) return false
+    if (group.balance <= 0) return false
     if (!matchesFollowupFilter(group, filter, today)) return false
     if (className && !group.members.some((s) => s.className === className)) return false
     const text = search.trim().toLowerCase()
     return !text || [group.familyId, group.fatherName, group.fatherMobile, group.motherPhone, ...group.members.flatMap((s) => [s.studentId, s.fullName, s.className])].some((v) => String(v ?? '').toLowerCase().includes(text))
-  }), [groups, includeCleared, filter, today, className, search])
+  }), [groups, filter, today, className, search])
   const selected = filtered.find((group) => group.key === selectedKey) || filtered[0]
   const visible = selected ? [selected] : []
   const dueCount = filtered.filter((g) => matchesFollowupFilter(g, 'due', today)).length
@@ -186,7 +201,7 @@ export default function CampusFeeFollowupPage() {
     if ((value === 'funds' || period === 'all') !== allTime) setLoading(true)
     setSelectedKey(null)
   }
-  const openDialog = (event, group, studentId = null) => { openerRef.current = event.currentTarget; setDialog({ group, studentId: studentId || (!group.familyId ? group.members[0].studentId : null) }) }
+  const openDialog = (event, group) => { openerRef.current = event.currentTarget; setDialog({ group, studentId: !group.familyId ? group.members[0].studentId : null }) }
   const closeDialog = () => { setDialog(null); requestAnimationFrame(() => openerRef.current?.focus()) }
   const applySaved = (saved) => {
     setRows((previous) => previous.map((s) => saved.studentId ? (s.studentId === saved.studentId ? { ...s, lastStudentFollowup: saved } : s) : (s.familyId === saved.familyId ? { ...s, lastFamilyFollowup: saved } : s)))
@@ -216,8 +231,7 @@ export default function CampusFeeFollowupPage() {
             <label className="text-xs font-medium">Class<select aria-label="Class (keeps siblings together)" className={`${inputClass} mt-1`} value={className} onChange={setFilterValue(setClassName)}><option value="">All classes</option>{classes.map((name) => <option key={name}>{name}</option>)}</select></label>
             <label className="text-xs font-medium">Followup status<select className={`${inputClass} mt-1`} value={filter} onChange={setFilterValue(setFilter)}><option value="all">All followups</option><option value="never">Never contacted</option><option value="due">Due today & overdue</option><option value="overdue">Overdue commitments</option><option value="upcoming">Upcoming commitments</option></select></label>
           </div>
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-            <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={includeCleared} onChange={(e) => setIncludeCleared(e.target.checked)} />Include cleared / credit families</label>
+          <div className="mt-2 flex flex-wrap items-center justify-end gap-x-4 gap-y-1">
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500" aria-live="polite">
               <span><strong>{loading ? '…' : filtered.length}</strong> families</span>
               <span>Outstanding: <strong className="text-blue-800">{loading ? '…' : 'Rs ' + money(filtered.reduce((sum, g) => sum + Math.max(0, g.balance), 0))}</strong></span>
@@ -235,24 +249,29 @@ export default function CampusFeeFollowupPage() {
                 {filtered.map((family) => <button key={family.key} type="button" title={family.members.map((s) => s.fullName).join(', ')} aria-label={'Select family ' + (family.fatherName || family.members[0].fullName)} aria-current={selected?.key === family.key ? 'true' : undefined} onClick={() => { setSelectedKey(family.key); if (window.innerWidth < 1024) requestAnimationFrame(() => detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })) }} className={'block w-full border-b border-l-4 px-3 py-2 text-left text-xs transition last:border-b-0 ' + (selected?.key === family.key ? 'border-l-[var(--campus-primary)] bg-indigo-50' : 'border-l-transparent hover:bg-slate-50')}>
                   <div className="flex items-start justify-between gap-2"><span className="break-words font-semibold text-slate-800">{family.fatherName || family.members[0].fullName}</span><span className="shrink-0 text-xs font-bold text-[var(--campus-primary)]">Rs {money(family.balance)}</span></div>
                   <div className="mt-0.5 text-[11px] text-slate-500">{family.familyId ? 'Family #' + family.familyId : 'Student #' + family.members[0].studentId} · {family.members.length} {family.members.length === 1 ? 'student' : 'students'}</div>
-                  {matchesFollowupFilter(family, 'due', today) && <div className="mt-1 text-xs font-medium text-amber-700">Commitment due / overdue</div>}
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5"><ContactStatus entry={groupContact(family)} />{groupContact(family) && <span className="text-[11px] text-slate-500">{dateLabel(groupContact(family).contactDate)}</span>}{matchesFollowupFilter(family, 'due', today) && <span className={`${pillClass} bg-amber-50 text-amber-800`}>Commitment due / overdue</span>}</div>
                 </button>)}
               </div>
             </aside>
             <div className="min-w-0">{visible.map((group) => {
-          const mostRecent = latestFollowups(group).sort((a, b) => b.contactDate.localeCompare(a.contactDate) || b.id - a.id)[0]
-          return <section ref={detailRef} aria-label="Selected family outstanding" key={group.key} className="fee-followup-details scroll-mt-20 min-w-0 break-inside-avoid overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+          return <section ref={detailRef} aria-label="Selected family outstanding" key={group.key} className="fee-followup-details @container scroll-mt-20 min-w-0 break-inside-avoid overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-2 border-b bg-slate-50 p-3 text-sm">
               <div><h2 className="font-bold text-slate-800">{group.fatherName || group.members[0].fullName} <span className="text-xs font-normal text-slate-500">{group.familyId ? `Family #${group.familyId}` : `Student #${group.members[0].studentId}`}</span></h2>
                 <div className="mt-1 flex flex-wrap gap-3 text-xs">{group.fatherMobile && <a className="text-blue-700" href={`tel:${group.fatherMobile}`}>Father: {group.fatherMobile}</a>}{group.motherPhone && <a className="text-blue-700" href={`tel:${group.motherPhone}`}>Mother: {group.motherPhone}</a>}</div>
-                <p className="mt-1 text-xs text-slate-500">Last contact: {mostRecent ? `${dateLabel(mostRecent.contactDate)} · ${mostRecent.createdByName} · ${mostRecent.studentId ? 'Student' : 'Family'}` : 'Never contacted'}</p>
               </div>
               <div className="flex flex-wrap items-center gap-2"><div className="text-right"><div className="text-xs text-slate-500">{periodLabel}</div><div className="text-base font-bold text-slate-900">Rs {money(group.balance)}</div></div><button type="button" onClick={(e) => openDialog(e, group)} className="no-print flex items-center gap-2 rounded-lg bg-[var(--campus-primary)] px-2.5 py-1.5 text-xs font-semibold text-white"><Plus size={16} />{group.familyId ? 'Family followup' : 'Followup'}</button></div>
             </div>
-            {group.familyId && <div className="flex flex-wrap items-start gap-x-3 gap-y-1 border-b px-3 py-2 text-xs"><div className="font-semibold text-slate-500">Latest family followup</div><LastContact entry={group.lastFamilyFollowup} today={today} /></div>}
-            <div className="overflow-x-auto"><table className="w-full min-w-[480px] text-left text-xs print:min-w-0"><thead className="bg-slate-50 text-xs text-slate-500"><tr>{['Student / Class', feeType === 'funds' ? 'Funds outstanding' : 'Tuition outstanding', 'Latest student followup', ''].map((title, i) => <th key={i} className={`px-3 py-1.5 ${i === 3 ? 'no-print' : ''}`}>{title}</th>)}</tr></thead><tbody>
-              {group.members.map((s) => <tr key={s.studentId} className="border-t border-slate-100 align-top"><td className="px-3 py-2"><div className="font-semibold text-slate-800">{s.fullName}</div><div className="text-xs text-slate-500">#{s.studentId} · {s.className}</div></td><td className="whitespace-nowrap px-3 py-2 font-semibold">Rs {money(studentBalance(s, feeType))}</td><td className="min-w-40 max-w-md px-3 py-2"><LastContact entry={s.lastStudentFollowup} today={today} /></td><td className="no-print px-3 py-2"><button type="button" onClick={(e) => openDialog(e, group, s.studentId)} className="whitespace-nowrap rounded-md border px-2 py-1 text-xs hover:bg-slate-50" aria-label="Student followup / history">Followup</button></td></tr>)}
+            <div className="grid min-w-0 @min-[640px]:grid-cols-2 print:block">
+            <div className="min-w-0 p-3"><section aria-label={group.familyId ? 'Latest family followup' : 'Latest account followup'} className="flex h-full flex-col rounded-xl border border-indigo-100 bg-indigo-50/40 p-4">
+              <h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-800"><PhoneCall size={16} className="shrink-0 text-indigo-500" />{group.familyId ? 'Latest family followup' : 'Latest account followup'}</h3>
+              <LastContact entry={groupContact(group)} today={today} featured />
+            </section></div>
+            <section aria-label="Family students" className="min-w-0 border-t border-slate-100 @min-[640px]:border-l @min-[640px]:border-t-0 print:border-0">
+            <div className="flex items-center justify-between gap-2 px-4 py-3"><h3 className="text-sm font-bold text-slate-800">Students in this {group.familyId ? 'family' : 'account'}</h3><span className={`${pillClass} shrink-0 bg-slate-100 text-slate-600`}>{group.members.length} {group.members.length === 1 ? 'student' : 'students'}</span></div>
+            <div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-4 py-2">Student</th><th className="px-3 py-2">Class</th><th className="px-4 py-2 text-right">{feeType === 'funds' ? 'Funds outstanding' : 'Tuition outstanding'}</th></tr></thead><tbody>
+              {sortClassesByCustomOrder(group.members).map((s) => <tr key={s.studentId} className="border-t border-slate-100 align-middle even:bg-slate-50/60"><td className="px-4 py-3"><div className="break-words text-sm font-semibold text-slate-800">{s.fullName}</div><div className="mt-1 text-[11px] text-slate-500">#{s.studentId}</div></td><td className="px-3 py-3"><span className={`${pillClass} bg-slate-100 text-slate-600`}>{s.className || 'Unassigned'}</span></td><td className="whitespace-nowrap px-4 py-3 text-right text-sm font-semibold tabular-nums text-slate-800">Rs {money(studentBalance(s, feeType))}</td></tr>)}
             </tbody></table></div>
+            </section></div>
           </section>
         })}</div></div>)}
       </main>

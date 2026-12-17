@@ -42,6 +42,14 @@ public sealed class FirebaseParentPushSender(IOptions<ParentPushOptions> options
                 ["announcementId"] = announcementId.ToString(System.Globalization.CultureInfo.InvariantCulture)
             }, cancellationToken);
 
+    public Task<ParentPushSendResult> SendComplaintAsync(string token, string campus, int complaintId,
+        long eventId, int studentId, int familyDbId, CancellationToken cancellationToken) =>
+        SendMessageAsync(token, "Complaint update", "Your complaint has a new update. Tap to view the thread.",
+            $"{campus}-complaint-{complaintId}-{eventId}", new Dictionary<string, string> {
+                ["type"] = "complaint", ["campus"] = campus, ["complaintId"] = complaintId.ToString(),
+                ["eventId"] = eventId.ToString(), ["studentId"] = studentId.ToString(), ["familyDbId"] = familyDbId.ToString()
+            }, cancellationToken);
+
     public Task<ParentPushSendResult> SendDiaryAsync(string token, string title, string campus,
         int classId, DateOnly date, int studentId, int familyDbId, CancellationToken cancellationToken) =>
         SendMessageAsync(token, title, $"Homework diary for {date:dd MMM yyyy} is available. Tap to view.",
@@ -52,6 +60,16 @@ public sealed class FirebaseParentPushSender(IOptions<ParentPushOptions> options
                 ["studentId"] = studentId.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 ["familyDbId"] = familyDbId.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 ["diaryDate"] = date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
+            }, cancellationToken);
+
+    public Task<ParentPushSendResult> SendLeaveDecisionAsync(string token, string title, string campus,
+        int leaveId, int studentId, int familyDbId, string status, DateOnly date, CancellationToken cancellationToken) =>
+        SendMessageAsync(token, title, $"Leave for {date:dd MMM yyyy} has been {status}. Tap to view.",
+            $"{campus}-leave-{leaveId}", new Dictionary<string, string> {
+                ["type"] = "leave", ["campus"] = campus, ["status"] = status,
+                ["leaveId"] = leaveId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["studentId"] = studentId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["familyDbId"] = familyDbId.ToString(System.Globalization.CultureInfo.InvariantCulture)
             }, cancellationToken);
 
     private async Task<ParentPushSendResult> SendMessageAsync(string token, string title, string body,

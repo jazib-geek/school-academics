@@ -12,6 +12,25 @@ namespace School.Application.Services;
 
 public class ParentPushService(AppDbContext db, IOptions<ParentPushOptions> options)
 {
+    // Queue before the decision transaction commits, alongside its attendance change.
+    public async Task QueueLeaveDecisionAsync(StudentLeaveApplication leave, CancellationToken ct)
+    {
+        if (!options.Value.Enabled) return;
+        if (await db.Set<ParentAnnouncementPush>().AnyAsync(p => p.LeaveApplicationId == leave.Id, ct)) return;
+        var recipients = await (from d in db.Set<ParentPushDevice>().AsNoTracking()
+            join f in db.StudentFamilyDetails on d.FamilyDbId equals f.ID
+            where d.IsActive && f.IsActive != false && f.FamilyID == leave.FamilyId
+                && db.Students.Any(s => s.Reg_Id == leave.StudentId && s.IsActive == true && s.Family_Code == f.FamilyID)
+            select new { d.Id, d.RegistrationVersion }).ToListAsync(ct);
+        var now = DateTime.UtcNow;
+        db.Add(new ParentAnnouncementPush {
+            LeaveApplicationId = leave.Id, Title = $"Leave request {leave.Status}", CreatedAtUtc = now,
+            Deliveries = recipients.Select(d => new ParentPushDelivery {
+                DeviceId = d.Id, RegistrationVersion = d.RegistrationVersion,
+                StudentId = leave.StudentId, NextAttemptUtc = now
+            }).ToList()
+        });
+    }
     public async Task RegisterAsync(int familyDbId, int familyId, Guid installationId,
         string token, CancellationToken ct)
     {

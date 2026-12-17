@@ -1,0 +1,139 @@
+﻿using System.Security.Claims;
+using System.Text.Json;
+using System.Threading.Channels;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.Extensions.Options;
+using School.Application.Common;
+using School.Application.DTOs;
+using School.Application.Interfaces;
+using School.Application.Services;
+using School.Infrastructure.Data;
+using School.Infrastructure.Entities;
+
+internal static class ComplaintChecks
+{
+    public static async Task RunAsync()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:"); await connection.OpenAsync();
+        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options);
+        Type[] types = [typeof(StudentFamilyDetail),typeof(Student),typeof(Section),typeof(User),typeof(UserRight),typeof(ParentPushDevice),
+            typeof(ParentComplaintSetting),typeof(ParentComplaint),typeof(ParentComplaintEvent),typeof(ParentComplaintRead),typeof(ParentComplaintDelivery),typeof(CampusRealtimeNotification),typeof(CampusRealtimeNotificationRead)];
+        foreach (var type in types) {
+            var entity=db.Model.FindEntityType(type)!;var table=StoreObjectIdentifier.Table(entity.GetTableName()!,entity.GetSchema());
+            var keys=entity.FindPrimaryKey()!.Properties;
+            var columns=entity.GetProperties().Select(p=>{
+                var clr=Nullable.GetUnderlyingType(p.ClrType)??p.ClrType; var integer=clr==typeof(int)||clr==typeof(long)||clr==typeof(bool);
+                return $"\"{p.GetColumnName(table)}\" {(integer?"INTEGER":"TEXT")}{(keys.Count==1&&p==keys[0]?" PRIMARY KEY":"")}{(!p.IsNullable&&!keys.Contains(p)?" NOT NULL":"")}{(integer && !keys.Contains(p) ? " DEFAULT 0" : "")}";
+            }).ToList();
+            if(keys.Count>1)columns.Add("PRIMARY KEY("+string.Join(",",keys.Select(p=>"\""+p.GetColumnName(table)+"\""))+")");
+            await db.Database.ExecuteSqlRawAsync($"CREATE TABLE \"{table.Name}\" ({string.Join(",",columns)})");
+            if(type.Name.StartsWith("ParentComplaint"))foreach(var index in entity.GetIndexes().Where(i=>i.IsUnique)){
+                await db.Database.ExecuteSqlRawAsync($"CREATE UNIQUE INDEX \"{index.GetDatabaseName()}\" ON \"{table.Name}\" ({string.Join(",",index.Properties.Select(p=>"\""+p.GetColumnName(table)+"\""))}) {(index.GetFilter()==null?"":"WHERE "+index.GetFilter())}");
+            }
+        }
+        db.AddRange(new ParentComplaintSetting(),new StudentFamilyDetail{ID=1,FamilyID=101,IsActive=true,FatherName="Parent One"},new StudentFamilyDetail{ID=2,FamilyID=202,IsActive=true,FatherName="Parent Two"},
+            new Student{Reg_Id=11,Family_Code=101,IsActive=true,FullName="Child One"},new Student{Reg_Id=12,Family_Code=101,IsActive=true,FullName="Sibling"},new Student{Reg_Id=22,Family_Code=202,IsActive=true,FullName="Other Child"},
+            new User{ID=1,Username="admin",IsActive=true,IsSuperAdmin=true},new User{ID=2,Username="viewer",IsActive=true},new UserRight{ID=1,UserName="viewer",ModuleCode="view_parent_complaints",HasAccess=true},
+            new ParentPushDevice{Id=1,FamilyDbId=1,IsActive=true,RegistrationVersion=Guid.NewGuid(),InstallationId=Guid.NewGuid(),Token="parent-one",TokenHash="one"},
+            new ParentPushDevice{Id=2,FamilyDbId=2,IsActive=true,RegistrationVersion=Guid.NewGuid(),InstallationId=Guid.NewGuid(),Token="parent-two",TokenHash="two"});
+        await db.SaveChangesAsync();db.ChangeTracker.Clear();
+        var sink=new ComplaintSink();
+        var tenant=new TenantContext { Campus="dc" };
+        var campusNotifications=new CampusNotificationService(db,tenant,sink);
+        var controller=new School.API.Controllers.NotificationsController(sink,campusNotifications,tenant) {
+            ControllerContext=new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext=new Microsoft.AspNetCore.Http.DefaultHttpContext {User=new ClaimsPrincipal(new ClaimsIdentity([new Claim("FamilyDbId","1"),new Claim("FamilyID","101")],"test"))} }
+        };
+        Check(await controller.GetRecent(default) is Microsoft.AspNetCore.Mvc.UnauthorizedResult,"parent token cannot consume campus alert history");
+        var service=new ParentComplaintService(db,Options.Create(new ParentPushOptions{Enabled=true}));
+        static ClaimsPrincipal Claims(params (string,string)[] claims)=>new(new ClaimsIdentity(claims.Select(c=>new Claim(c.Item1,c.Item2)),"test"));
+        var parent=await service.ActorAsync(Claims(("FamilyDbId","1"),("FamilyID","101")),true,false,default);
+        var staff=await service.ActorAsync(Claims(("FamilyDbId","1")),false,false,default);
+        var viewer=await service.ActorAsync(Claims(("FamilyDbId","2")),false,false,default);
+        await Fails(403,()=>service.ActorAsync(Claims(("FamilyDbId","1"),("FamilyID","101")),false,false,default),"family token cannot impersonate campus user with same numeric ID");
+        await Fails(403,()=>service.ActorAsync(Claims(("FamilyDbId","1"),("AuthSource","Employee")),false,false,default),"employee tokens cannot access campus complaints");
+        await Fails(403,()=>service.ActorAsync(Claims(("FamilyDbId","1"),("FamilyID","202")),true,false,default),"family claim mismatch rejected");
+        Check(!await service.EnabledAsync(default),"complaints default off");
+        var create=new ComplaintCommand{RequestId=Guid.NewGuid(),StudentId=11,Subject="Transport safety",Category="transport",Body="Please investigate.",IncidentDate=PakistanTime.Today};
+        await Fails(404,()=>service.CreateAsync(parent,create,default),"disabled campus blocks creation");
+        await service.SetEnabledAsync(staff,true,default);
+        await Fails(403,()=>service.CreateAsync(parent,new(){RequestId=Guid.NewGuid(),StudentId=22,Category="other",Subject="No",Body="No"},default),"parent cannot submit for another family");
+        await Fails(400,()=>service.CreateAsync(parent,new(){RequestId=Guid.NewGuid(),StudentId=11,Category="invalid",Subject="No",Body="No"},default),"unknown backend category rejected");
+        await Fails(400,()=>service.CreateAsync(parent,new(){RequestId=Guid.NewGuid(),StudentId=11,Category="other",Subject="No",Body="No",IncidentDate=PakistanTime.Today.AddDays(1)},default),"future incident date rejected");
+        await Fails(400,()=>service.CreateAsync(parent,new(){RequestId=Guid.NewGuid(),StudentId=11,Category="other",Subject="Rollback",Body=new string('x',2001)},default),"validation error after insert rolls back transaction");
+        Check(!await db.Set<ParentComplaint>().AnyAsync()&&!await db.Set<ParentComplaintEvent>().AnyAsync()&&!await db.CampusRealtimeNotifications.AnyAsync(),"rollback leaves no complaint, event or notification");
+        var result=await service.CreateAsync(parent,create,default);var id=Json(result).GetProperty("complaint").GetProperty("Id").GetInt32();
+        await service.CreateAsync(parent,create,default);
+        Check(await db.Set<ParentComplaint>().CountAsync()==1&&await db.Set<ParentComplaintEvent>().CountAsync()==1,"retry of creation is idempotent");
+        Check(await db.CampusRealtimeNotifications.CountAsync()==1&&await db.Set<ParentComplaintDelivery>().CountAsync(d=>d.DeviceId==1)==1&&!await db.Set<ParentComplaintDelivery>().AnyAsync(d=>d.DeviceId==2),"event, portal alert and correct-family push staged together");
+        await Fails(409,()=>service.CreateAsync(parent,new(){RequestId=Guid.NewGuid(),StudentId=11,Category="other",Subject="Second",Body="Second"},default),"one active complaint per child");
+        db.ChangeTracker.Clear();db.Add(new ParentComplaint{StudentId=11,FamilyId=101,FamilyDbId=1,RequestId=Guid.NewGuid()});
+        try {await db.SaveChangesAsync();throw new Exception("Unique index missing");} catch(DbUpdateException){Check(true,"database unique index enforces active slot independently of API");}db.ChangeTracker.Clear();
+        var other=await service.ActorAsync(Claims(("FamilyDbId","2"),("FamilyID","202")),true,false,default);
+        await Fails(404,()=>service.DetailAsync(other,id,default),"another family cannot read complaint thread");
+        await Fails(403,()=>service.UpdateAsync(viewer,id,new(){RequestId=Guid.NewGuid(),Revision=1,Body="no"},default),"view-only staff cannot reply");
+        var first=await db.Set<ParentComplaintEvent>().Select(e=>e.Id).SingleAsync();
+        await service.ReadAsync(staff,id,first,default);
+        Check(Json(await service.SummaryAsync(staff,default)).GetProperty("unreadCount").GetInt32()==0&&Json(await service.SummaryAsync(viewer,default)).GetProperty("unreadCount").GetInt32()==1,"read positions are per staff user");
+        var update=new ComplaintCommand{RequestId=Guid.NewGuid(),Revision=1,Action="await_parent",Body="Which bus?"};
+        await service.UpdateAsync(staff,id,update,default);await service.UpdateAsync(staff,id,update,default);
+        Check(await db.Set<ParentComplaintEvent>().CountAsync()==2,"event retry does not duplicate notification");
+        await service.ReadAsync(staff,id,first,default);
+        Check(Json(await service.SummaryAsync(staff,default)).GetProperty("unreadCount").GetInt32()==1,"reading old snapshot does not clear concurrent update");
+        await Fails(400,()=>service.ReadAsync(staff,id,long.MaxValue,default),"cannot mark unseen/future event read");
+        await Fails(409,()=>service.UpdateAsync(parent,id,new(){RequestId=Guid.NewGuid(),Revision=1,Body="stale"},default),"stale revision prevents lost update");
+        await service.UpdateAsync(parent,id,new(){RequestId=Guid.NewGuid(),Revision=2,Body="Bus 3"},default);
+        Check((await db.Set<ParentComplaint>().AsNoTracking().SingleAsync()).Status=="in_progress","parent reply resumes work from awaiting parent");
+        await service.UpdateAsync(staff,id,new(){RequestId=Guid.NewGuid(),Revision=3,Action="resolve",Body="Bus inspected"},default);
+        await Fails(409,()=>service.CreateAsync(parent,new(){RequestId=Guid.NewGuid(),StudentId=11,Category="other",Subject="New",Body="No"},default),"resolved complaint keeps child slot until closure");
+        await service.UpdateAsync(parent,id,new(){RequestId=Guid.NewGuid(),Revision=4,Action="reopen",Body="Issue persists"},default);
+        await service.UpdateAsync(staff,id,new(){RequestId=Guid.NewGuid(),Revision=5,Action="assign",AssignedUserId=2},default);
+        await service.UpdateAsync(staff,id,new(){RequestId=Guid.NewGuid(),Revision=6,Action="resolve",Body="Fixed and checked"},default);
+        await service.UpdateAsync(parent,id,new(){RequestId=Guid.NewGuid(),Revision=7,Action="close",Body="Confirmed resolved"},default);
+        await Fails(409,()=>service.UpdateAsync(parent,id,new(){RequestId=Guid.NewGuid(),Revision=8,Body="No"},default),"closed thread is immutable");
+        await service.CreateAsync(parent,new(){RequestId=Guid.NewGuid(),StudentId=11,Category="facilities",Subject="New matter",Body="Please clean"},default);
+        Check(await db.Set<ParentComplaint>().CountAsync()==2,"closure releases active slot for new complaint");
+        var sender=new FakeSender{Result=ParentPushSendResult.Retry};var dispatcher=new ComplaintNotificationDispatcher(db,sink,sender,Options.Create(new ParentPushOptions{Enabled=true}));
+        await dispatcher.DispatchAsync("dc",default);
+        Check(sink.Calls.Count==9&&sender.ComplaintCalls.All(c=>c.StudentId==11&&c.FamilyDbId==1)&&await db.Set<ParentComplaintDelivery>().AllAsync(d=>d.Attempts==1&&d.CompletedAtUtc==null),"all meaningful events publish campus alerts and retry parent transient failures");
+        await db.Set<ParentComplaintDelivery>().ExecuteUpdateAsync(s=>s.SetProperty(d=>d.NextAttemptUtc,DateTime.UtcNow.AddSeconds(-1)));
+        sender.Result=ParentPushSendResult.Sent;await dispatcher.DispatchAsync("dc",default);
+        Check(sink.Calls.Count==9&&await db.Set<ParentComplaintDelivery>().AllAsync(d=>d.CompletedAtUtc!=null),"portal outbox is not republished; parent retries complete");
+        var rows=Json(await service.ListAsync(staff,new(){Search="Transport"},default));Check(rows.GetProperty("total").GetInt32()==1,"reception search finds complaint subject");
+        Check((await campusNotifications.GetRecentForUserAsync(2,cancellationToken:default)).Count>0,"complaint alerts reach authorized viewer");
+        await service.SetEnabledAsync(staff,false,default);
+        Check((await campusNotifications.GetRecentForUserAsync(2,cancellationToken:default)).Count==0,"disabled feature also hides stored campus complaint alerts");
+        await Fails(404,()=>service.DetailAsync(parent,id,default),"disabled campus hides existing parent thread");
+        await Fails(404,()=>service.ListAsync(staff,new(),default),"disabled campus blocks reception");
+        Check(await db.Set<ParentComplaint>().CountAsync()==2,"disabling retains complaint records");
+        await service.SetEnabledAsync(staff,true,default);
+        await db.Students.Where(s=>s.Reg_Id==11).ExecuteUpdateAsync(s=>s.SetProperty(c=>c.Family_Code,202));
+        await Fails(404,()=>service.DetailAsync(parent,id,default),"child transfer revokes former family's complaint access");
+        var leasedResult=Json(await service.CreateAsync(parent,new(){RequestId=Guid.NewGuid(),StudentId=12,Category="other",Subject="Sibling matter",Body="Please review"},default));
+        var leasedId=leasedResult.GetProperty("complaint").GetProperty("Id").GetInt32();
+        var leasedEvent=await db.Set<ParentComplaintEvent>().Where(e=>e.ComplaintId==leasedId).Select(e=>e.Id).SingleAsync();
+        var beforeCalls=sender.ComplaintCalls.Count;var beforeAlerts=sink.Calls.Count;
+        await db.Set<ParentComplaintEvent>().Where(e=>e.Id==leasedEvent).ExecuteUpdateAsync(s=>s.SetProperty(e=>e.LeaseUntilUtc,DateTime.UtcNow.AddMinutes(2)));
+        await db.Set<ParentComplaintDelivery>().Where(d=>d.EventId==leasedEvent).ExecuteUpdateAsync(s=>s.SetProperty(d=>d.LeaseUntilUtc,DateTime.UtcNow.AddMinutes(2)));
+        await dispatcher.DispatchAsync("dc",default);
+        Check(sender.ComplaintCalls.Count==beforeCalls&&sink.Calls.Count==beforeAlerts,"another worker's active leases are respected");
+        await db.Set<ParentComplaintEvent>().Where(e=>e.Id==leasedEvent).ExecuteUpdateAsync(s=>s.SetProperty(e=>e.LeaseUntilUtc,(DateTime?)null));
+        await db.Set<ParentComplaintDelivery>().Where(d=>d.EventId==leasedEvent).ExecuteUpdateAsync(s=>s.SetProperty(d=>d.LeaseUntilUtc,(DateTime?)null));
+        var rotatedVersion=Guid.NewGuid();
+        await db.Set<ParentPushDevice>().Where(d=>d.Id==1).ExecuteUpdateAsync(s=>s.SetProperty(d=>d.RegistrationVersion,rotatedVersion));
+        await dispatcher.DispatchAsync("dc",default);
+        Check(sender.ComplaintCalls.Count==beforeCalls&&sink.Calls.Count==beforeAlerts+1,"rotated device registrations cannot receive old complaint deliveries");
+    }
+    static JsonElement Json(object value)=>JsonSerializer.SerializeToElement(value);
+    static void Check(bool value,string name){if(!value)throw new Exception("FAIL: "+name);Console.WriteLine("PASS: "+name);}
+    static async Task Fails(int code,Func<Task> action,string name){try{await action();throw new Exception("Access allowed: "+name);}catch(ComplaintException e)when(e.Status==code){Console.WriteLine("PASS: "+name);}}
+}
+class ComplaintSink:ICampusNotificationSink
+{
+    public List<CampusNotificationDto> Calls {get;}=[];
+    public ChannelReader<CampusNotificationDto> Subscribe(string campus,CancellationToken ct)=>Channel.CreateUnbounded<CampusNotificationDto>().Reader;
+    public ValueTask PublishAsync(string campus,CampusNotificationDto notification,CancellationToken ct){Calls.Add(notification);return ValueTask.CompletedTask;}
+}
+
+

@@ -60,6 +60,7 @@ import CampusDisciplinePage from './pages/Campus/conduct/CampusDisciplinePage.js
 import CampusTeacherConductPage from './pages/Campus/conduct/CampusTeacherConductPage.jsx'
 import CampusAnnouncementsPage from './pages/Campus/family-portal/CampusAnnouncementsPage.jsx'
 import CampusFamilyAccountsPage from './pages/Campus/family-portal/CampusFamilyAccountsPage.jsx'
+import CampusComplaintsPage from './pages/Campus/complaints/CampusComplaintsPage.jsx'
 import CampusLeaveApplicationsPage from './pages/Campus/leave/CampusLeaveApplicationsPage.jsx'
 import CampusClassesPage from './pages/Campus/settings/CampusClassesPage.jsx'
 import CampusSectionsPage from './pages/Campus/settings/CampusSectionsPage.jsx'
@@ -675,6 +676,10 @@ function App() {
             <CampusFamilyAccountsPage />
           </ProtectedRoute>
         }
+      />
+      <Route
+        path="/campus/complaints"
+        element={<ProtectedRoute><CampusComplaintsPage /></ProtectedRoute>}
       />
       <Route
         path="/campus/leave-applications"

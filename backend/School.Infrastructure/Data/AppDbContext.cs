@@ -199,6 +199,7 @@ public class AppDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        ParentComplaintConfiguration.Configure(modelBuilder);
 
         // Production campus SQL logins often use a non-dbo default schema. Force EF DDL/DML
         // to dbo so new migrations never CREATE TABLE under the login schema.

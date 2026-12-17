@@ -4941,6 +4941,9 @@ namespace School.Infrastructure.Data.Migrations
                     b.Property<DateOnly?>("DiaryDate")
                         .HasColumnType("date");
 
+                    b.Property<int?>("LeaveApplicationId")
+                        .HasColumnType("int");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(150)
@@ -4952,13 +4955,252 @@ namespace School.Infrastructure.Data.Migrations
                         .IsUnique()
                         .HasFilter("[AnnouncementId] IS NOT NULL");
 
+                    b.HasIndex("LeaveApplicationId")
+                        .IsUnique()
+                        .HasFilter("[LeaveApplicationId] IS NOT NULL");
+
                     b.HasIndex("DiaryClassId", "DiaryDate")
                         .IsUnique()
                         .HasFilter("[DiaryClassId] IS NOT NULL AND [DiaryDate] IS NOT NULL");
 
                     b.ToTable("ParentAnnouncementPush", "dbo", t =>
                         {
-                            t.HasCheckConstraint("CK_ParentPush_Audience", "([AnnouncementId] IS NOT NULL AND [DiaryClassId] IS NULL AND [DiaryDate] IS NULL) OR ([AnnouncementId] IS NULL AND [DiaryClassId] IS NOT NULL AND [DiaryDate] IS NOT NULL)");
+                            t.HasCheckConstraint("CK_ParentPush_Audience", "([AnnouncementId] IS NOT NULL AND [DiaryClassId] IS NULL AND [DiaryDate] IS NULL AND [LeaveApplicationId] IS NULL) OR ([AnnouncementId] IS NULL AND [DiaryClassId] IS NOT NULL AND [DiaryDate] IS NOT NULL AND [LeaveApplicationId] IS NULL) OR ([AnnouncementId] IS NULL AND [DiaryClassId] IS NULL AND [DiaryDate] IS NULL AND [LeaveApplicationId] IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("School.Infrastructure.Entities.ParentComplaint", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("AssignedUserId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTime>("CreatedAtPkt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("FamilyDbId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("FamilyId")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly?>("IncidentDate")
+                        .HasColumnType("date");
+
+                    b.Property<bool>("IsOpen")
+                        .HasColumnType("bit");
+
+                    b.Property<long>("LastEventId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("ParentReadEventId")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<int>("StudentId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<DateTime>("UpdatedAtPkt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StudentId")
+                        .IsUnique()
+                        .HasFilter("[IsOpen] = 1");
+
+                    b.HasIndex("FamilyDbId", "RequestId")
+                        .IsUnique();
+
+                    b.HasIndex("Status", "UpdatedAtPkt");
+
+                    b.ToTable("ParentComplaint", "dbo", t =>
+                        {
+                            t.HasCheckConstraint("CK_ParentComplaint_Open", "([Status] IN ('submitted','in_progress','awaiting_parent','resolved') AND [IsOpen] = 1) OR ([Status] = 'closed' AND [IsOpen] = 0)");
+                        });
+                });
+
+            modelBuilder.Entity("School.Infrastructure.Entities.ParentComplaintDelivery", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("CompletedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long>("DeviceId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("EventId")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid?>("LeaseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("LeaseUntilUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("NextAttemptUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Outcome")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<Guid>("RegistrationVersion")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DeviceId");
+
+                    b.HasIndex("CompletedAtUtc", "NextAttemptUtc");
+
+                    b.HasIndex("EventId", "DeviceId")
+                        .IsUnique();
+
+                    b.ToTable("ParentComplaintDelivery", "dbo");
+                });
+
+            modelBuilder.Entity("School.Infrastructure.Entities.ParentComplaintEvent", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("ActorName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("ActorSide")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<int>("ComplaintId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAtPkt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<Guid?>("LeaseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("LeaseUntilUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("NotificationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("PublishedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ComplaintId", "RequestId")
+                        .IsUnique();
+
+                    b.HasIndex("PublishedAtUtc", "LeaseUntilUtc");
+
+                    b.ToTable("ParentComplaintEvent", "dbo");
+                });
+
+            modelBuilder.Entity("School.Infrastructure.Entities.ParentComplaintRead", b =>
+                {
+                    b.Property<int>("ComplaintId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.Property<long>("LastEventId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("ComplaintId", "UserId");
+
+                    b.ToTable("ParentComplaintRead", "dbo");
+                });
+
+            modelBuilder.Entity("School.Infrastructure.Entities.ParentComplaintSetting", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("bit");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("UpdatedAtPkt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("ParentComplaintSetting", "dbo");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            Enabled = false,
+                            Revision = 0L
                         });
                 });
 
@@ -6493,6 +6735,24 @@ namespace School.Infrastructure.Data.Migrations
                             ModuleHead = "Fee",
                             Name = "Fee Followup",
                             SortOrder = 1550
+                        },
+                        new
+                        {
+                            Id = 156,
+                            Code = "view_parent_complaints",
+                            IsActive = true,
+                            ModuleHead = "Family Portal",
+                            Name = "View Parent Complaints",
+                            SortOrder = 1560
+                        },
+                        new
+                        {
+                            Id = 157,
+                            Code = "manage_parent_complaints",
+                            IsActive = true,
+                            ModuleHead = "Family Portal",
+                            Name = "Manage Parent Complaints",
+                            SortOrder = 1570
                         });
                 });
 
@@ -9828,7 +10088,62 @@ namespace School.Infrastructure.Data.Migrations
                         .HasForeignKey("AnnouncementId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("School.Infrastructure.Entities.StudentLeaveApplication", "LeaveApplication")
+                        .WithMany()
+                        .HasForeignKey("LeaveApplicationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Announcement");
+
+                    b.Navigation("LeaveApplication");
+                });
+
+            modelBuilder.Entity("School.Infrastructure.Entities.ParentComplaint", b =>
+                {
+                    b.HasOne("School.Infrastructure.Entities.Student", null)
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("School.Infrastructure.Entities.ParentComplaintDelivery", b =>
+                {
+                    b.HasOne("School.Infrastructure.Entities.ParentPushDevice", "Device")
+                        .WithMany()
+                        .HasForeignKey("DeviceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("School.Infrastructure.Entities.ParentComplaintEvent", "Event")
+                        .WithMany()
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Device");
+
+                    b.Navigation("Event");
+                });
+
+            modelBuilder.Entity("School.Infrastructure.Entities.ParentComplaintEvent", b =>
+                {
+                    b.HasOne("School.Infrastructure.Entities.ParentComplaint", "Complaint")
+                        .WithMany("Events")
+                        .HasForeignKey("ComplaintId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Complaint");
+                });
+
+            modelBuilder.Entity("School.Infrastructure.Entities.ParentComplaintRead", b =>
+                {
+                    b.HasOne("School.Infrastructure.Entities.ParentComplaint", null)
+                        .WithMany()
+                        .HasForeignKey("ComplaintId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("School.Infrastructure.Entities.ParentPushDelivery", b =>
@@ -10219,6 +10534,11 @@ namespace School.Infrastructure.Data.Migrations
             modelBuilder.Entity("School.Infrastructure.Entities.ParentAnnouncementPush", b =>
                 {
                     b.Navigation("Deliveries");
+                });
+
+            modelBuilder.Entity("School.Infrastructure.Entities.ParentComplaint", b =>
+                {
+                    b.Navigation("Events");
                 });
 
             modelBuilder.Entity("School.Infrastructure.Entities.Section", b =>

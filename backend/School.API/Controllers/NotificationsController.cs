@@ -52,6 +52,7 @@ public class NotificationsController : ControllerBase
     [HttpGet("stream")]
     public async Task StreamNotifications(CancellationToken cancellationToken)
     {
+        if (!TryGetCampusUserId(out _)) { Response.StatusCode = 401; return; }
         Response.Headers.CacheControl = "no-cache";
         Response.Headers.Connection = "keep-alive";
         Response.ContentType = "text/event-stream";
@@ -78,6 +79,7 @@ public class NotificationsController : ControllerBase
     private bool TryGetCampusUserId(out int userId)
     {
         userId = 0;
+        if (User.HasClaim(c => c.Type == "FamilyID" || c.Type == "AuthSource")) return false;
         return int.TryParse(User.FindFirst("FamilyDbId")?.Value, out userId) && userId > 0;
     }
 }

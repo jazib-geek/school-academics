@@ -125,9 +125,13 @@ builder.Services.AddScoped<ITokenService, TokenService>();
 builder.Services.AddScoped<INewsAndEventService, NewsAndEventService>();
 builder.Services.Configure<ParentPushOptions>(builder.Configuration.GetSection("ParentPush"));
 builder.Services.AddScoped<ParentPushService>();
+builder.Services.AddScoped<ParentPortalService>();
 builder.Services.AddScoped<ParentPushDispatcher>();
 builder.Services.AddSingleton<IParentPushSender, FirebaseParentPushSender>();
 builder.Services.AddHostedService<ParentPushWorker>();
+builder.Services.AddScoped<ParentComplaintService>();
+builder.Services.AddScoped<ComplaintNotificationDispatcher>();
+builder.Services.AddHostedService<ComplaintNotificationWorker>();
 builder.Services.AddOptions<EmployeePushOptions>().Bind(builder.Configuration.GetSection("EmployeePush"))
     .PostConfigure(o => o.ServiceAccountPath = EmployeePushCredentialPath.Resolve(
         o.ServiceAccountPath, builder.Environment.ContentRootPath))

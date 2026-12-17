@@ -46,6 +46,7 @@ import {
 } from '../../utils/campusProfile'
 import softelligentLogo from '../../assets/softelligent-transparent.png'
 import { THEME_SETTINGS_NOTICE_LINK, useCampusNotifications } from '../../hooks/useCampusNotifications.jsx'
+import { ComplaintHeaderControl, useComplaintAvailability } from './ComplaintControls.jsx'
 import CampusNotificationsDrawer from './CampusNotificationsDrawer.jsx'
 import { useCampusRealtime } from '../../contexts/CampusRealtimeContext.jsx'
 import { getRoyaltyShareMeta } from '../../services/royaltyShareService'
@@ -310,6 +311,7 @@ export const CAMPUS_SHELL_NAV = [
     children: [
       { label: 'Announcements', to: '/campus/family-portal/announcements', permission: 'manage_family_announcements' },
       { label: 'Family Accounts', to: '/campus/family-portal/accounts', permission: 'manage_family_accounts' },
+      { label: 'Complaints', to: '/campus/complaints', anyOf: ['view_parent_complaints','manage_parent_complaints'], complaints: true },
       { label: 'Leave applications', to: '/campus/leave-applications', permission: 'view_leave_applications' },
       { label: 'Student Conduct', to: '/campus/student-conduct', permission: 'view_student_conduct' },
       { label: 'Discipline', to: '/campus/discipline', permission: 'view_discipline' },
@@ -464,6 +466,7 @@ export default function CampusShell({
   })
   const quickLinksRef = useRef(null)
   const campusMenuRef = useRef(null)
+  const complaintState = useComplaintAvailability()
   const visibleNav = useMemo(
     () =>
       CAMPUS_SHELL_NAV.map((item) => {
@@ -471,13 +474,14 @@ export default function CampusShell({
         return {
           ...item,
           children: item.children.filter((child) => {
+            if (child.complaints && !complaintState.enabled) return false
             if (child.requiresFranchise && !isFranchiseCampus) return false
             if (child.attendanceType && child.attendanceType !== attendanceType) return false
             return true
           }),
         }
       }),
-    [attendanceType, isFranchiseCampus],
+    [attendanceType, isFranchiseCampus, complaintState.enabled],
   )
   const [openMenus, setOpenMenus] = useState(() => buildInitialOpenMenus(CAMPUS_SHELL_NAV))
 
@@ -911,6 +915,7 @@ export default function CampusShell({
                   ) : null}
                 </button>
 
+                <ComplaintHeaderControl state={complaintState} />
                 <button
                   type="button"
                   onClick={() => {

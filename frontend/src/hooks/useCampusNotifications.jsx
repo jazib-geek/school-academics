@@ -181,7 +181,7 @@ export function useCampusNotifications() {
 
   const fetchFromServer = useCallback(async () => {
     const { data } = await api.get('/api/notifications')
-    setNotifications(withLocalNotices(normalizeList(data)))
+    setNotifications(withLocalNotices(normalizeList(data).filter(n => n.type !== 'parent_complaint')))
   }, [])
 
   const markAllRead = useCallback(() => {
@@ -229,6 +229,11 @@ export function useCampusNotifications() {
           const item = normalizeItem(payload, false)
           if (!item) return
 
+          if (item.type === 'parent_complaint') {
+            window.dispatchEvent(new Event('campus-complaints-changed'))
+            showCampusRealtimeToast(payload, (path) => navigateRef.current(path))
+            return
+          }
           setNotifications((prev) => {
             const rest = prev.filter((n) => n?.id && n.id !== item.id)
             return [item, ...rest].slice(0, MAX_NOTIFICATIONS)

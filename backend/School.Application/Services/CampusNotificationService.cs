@@ -106,6 +106,9 @@ public class CampusNotificationService : ICampusNotificationService
             .Take(take)
             .ToList();
 
+        if (!await _db.Set<ParentComplaintSetting>().AnyAsync(s => s.Id == 1 && s.Enabled, cancellationToken))
+            visible.RemoveAll(n => n.Type == ParentComplaintService.NotificationType);
+
         if (visible.Count == 0) return [];
 
         var ids = visible.Select(x => x.Id).ToList();
@@ -166,6 +169,8 @@ public class CampusNotificationService : ICampusNotificationService
         CancellationToken cancellationToken = default)
     {
         if (userId <= 0 || notification is null) return false;
+        if (notification.Type == ParentComplaintService.NotificationType &&
+            !await _db.Set<ParentComplaintSetting>().AnyAsync(s => s.Id == 1 && s.Enabled, cancellationToken)) return false;
 
         var access = await LoadUserAccessAsync(userId, cancellationToken);
         if (access is null) return false;

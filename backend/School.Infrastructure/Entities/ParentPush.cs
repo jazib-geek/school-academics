@@ -19,6 +19,8 @@ public class ParentAnnouncementPush
     // or a class/date diary publication, never both.
     public int? AnnouncementId { get; set; }
     public NewsAndEvent? Announcement { get; set; }
+    public int? LeaveApplicationId { get; set; }
+    public StudentLeaveApplication? LeaveApplication { get; set; }
     public int? DiaryClassId { get; set; }
     public DateOnly? DiaryDate { get; set; }
     public string Title { get; set; } = "";
