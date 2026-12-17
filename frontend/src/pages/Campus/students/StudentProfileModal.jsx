@@ -332,14 +332,14 @@ export default function StudentProfileModal({
                   )}
                 </button>
               ) : null}
-              <button
+              {typeof onPrint === 'function' && <button
                 type="button"
                 onClick={onPrint}
                 className="inline-flex items-center gap-2 rounded-lg bg-[var(--campus-primary)] px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-[#34457c]"
               >
                 <Printer size={16} />
                 Print Profile
-              </button>
+              </button>}
               <button
                 type="button"
                 onClick={onClose}

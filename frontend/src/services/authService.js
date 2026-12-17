@@ -1,4 +1,5 @@
 import api from './api'
+import { clearComplaintSession, ensureComplaintSession } from './campusComplaintSession'
 import {
   CAMPUS_LANDING_CANDIDATES,
   resolveCampusRoutePermission,
@@ -196,6 +197,7 @@ export const loginWithCampus = async ({ campus, username, password }) => {
 
   const mapped = mapLoginResponse(response.data)
   persistCampusSession({ campus, username, mapped })
+  await ensureComplaintSession()
   return mapped
 }
 
@@ -205,6 +207,7 @@ export const switchCampusSession = async (campus) => {
   const mapped = mapLoginResponse(response.data)
   const username = mapped.user?.username || localStorage.getItem('username') || ''
   persistCampusSession({ campus, username, mapped })
+  await ensureComplaintSession()
   return mapped
 }
 
@@ -215,10 +218,12 @@ export const loginAsCampusUser = async (userId) => {
   const campus = localStorage.getItem('campus') || ''
   const username = mapped.user?.username || ''
   persistCampusSession({ campus, username, mapped })
+  await ensureComplaintSession()
   return mapped
 }
 
 const persistCampusSession = ({ campus, username, mapped }) => {
+  clearComplaintSession()
   localStorage.setItem('campus', campus)
   if (username) {
     localStorage.setItem('username', username)
@@ -241,6 +246,7 @@ const persistCampusSession = ({ campus, username, mapped }) => {
 }
 
 export const logout = () => {
+  clearComplaintSession()
   // Keep `campus` so the login dropdown can preselect the last campus.
   localStorage.removeItem('username')
   localStorage.removeItem('token')

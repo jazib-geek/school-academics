@@ -2,30 +2,40 @@
 import { useNavigate } from 'react-router-dom'
 import { MessageSquareWarning } from 'lucide-react'
 import api from '../../services/api'
+import { COMPLAINT_SESSION_EVENT, COMPLAINT_SESSION_KEY, ensureComplaintSession, getComplaintSession, getComplaintSessionIdentity, isComplaintSessionCurrent, setComplaintAvailability, setComplaintSummary } from '../../services/campusComplaintSession'
 
 export const complaintChanged = () => window.dispatchEvent(new Event('campus-complaints-changed'))
 export const complaintData = (response) => response.data?.data ?? response.data
 export const complaintLabel = (value) => String(value || '').replaceAll('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase())
 export const complaintError = (error) => error.response?.data?.message || 'Unable to load complaints. Please retry.'
-export const complaintTime = (value) => value ? new Date(/[zZ]|[+-]\d\d:\d\d$/.test(value) ? value : `${value}+05:00`).toLocaleString('en-GB', { timeZone: 'Asia/Karachi' }) + ' PKT' : ''
+export const complaintTime = (value) => value ? new Date(/[zZ]|[+-]\d\d:\d\d$/.test(value) ? value : `${value}+05:00`).toLocaleString('en-GB', { timeZone: 'Asia/Karachi', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true }).replace(/\b(am|pm)\b/gi, value => value.toUpperCase()) + ' PKT' : ''
 
 export function useComplaintAvailability() {
-  const [state, setState] = useState({ enabled: false, unreadCount: 0 })
+  const [state, setState] = useState(() => getComplaintSession() || { enabled: false, unreadCount: 0 })
   const refresh = useCallback(async () => {
+    const current = getComplaintSessionIdentity()
     try {
-      const availability = complaintData(await api.get('/api/campus/complaints/availability'))
-      if (availability?.enabled !== true) { setState({ enabled: false, unreadCount: 0 }); return }
+      const availability = await ensureComplaintSession()
+      if (!isComplaintSessionCurrent(current) || availability?.enabled !== true) return
       const summary = complaintData(await api.get('/api/campus/complaints/summary'))
-      setState({ ...availability, ...summary, enabled: true })
-    } catch { setState({ enabled: false, unreadCount: 0 }) }
+      if (isComplaintSessionCurrent(current)) setComplaintSummary(summary)
+    } catch (error) {
+      if (isComplaintSessionCurrent(current) && [403,404].includes(error.response?.status)) setComplaintAvailability({ enabled: false })
+      // A transient badge-count failure must not hide the cached sidebar option.
+    }
   }, [])
   useEffect(() => {
+    const sync = () => setState(getComplaintSession() || { enabled: false, unreadCount: 0 })
+    const storage = event => { if ([COMPLAINT_SESSION_KEY,'token','campus','username','campusPermissions'].includes(event.key) || event.key === null) sync() }
+    window.addEventListener(COMPLAINT_SESSION_EVENT, sync)
+    window.addEventListener('storage', storage)
+    sync()
     refresh()
     const timer = window.setInterval(refresh, 20000)
     window.addEventListener('focus', refresh)
     window.addEventListener('campus-complaints-read', refresh)
     window.addEventListener('campus-complaints-changed', refresh)
-    return () => { clearInterval(timer); window.removeEventListener('focus', refresh); window.removeEventListener('campus-complaints-read', refresh); window.removeEventListener('campus-complaints-changed', refresh) }
+    return () => { clearInterval(timer); window.removeEventListener('focus', refresh); window.removeEventListener('campus-complaints-read', refresh); window.removeEventListener('campus-complaints-changed', refresh); window.removeEventListener(COMPLAINT_SESSION_EVENT, sync); window.removeEventListener('storage', storage) }
   }, [refresh])
   return state
 }
@@ -33,7 +43,7 @@ export function useComplaintAvailability() {
 export function ComplaintHeaderControl({ state }) {
   const navigate = useNavigate()
   if (!state.enabled) return null
-  return <button type="button" onClick={() => navigate('/campus/complaints?unread=1')}
+  return <button type="button" onClick={() => navigate('/campus/complaints')}
     title={`Complaints: ${state.unreadCount} unread, ${state.openCount || 0} active`}
     aria-label={`Complaints, ${state.unreadCount} unread`}
     className={`relative flex items-center justify-center rounded-lg border p-2 transition sm:px-2.5 sm:py-1.5 ${state.unreadCount > 0 ? 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}>
@@ -52,7 +62,8 @@ export function ComplaintSettingsPanel() {
     if (settings.enabled && settings.activeCount > 0 && !window.confirm(`There are ${settings.activeCount} active complaints. Disabling hides complaints and their notifications in the app and portal. Records are retained. Continue?`)) return
     setBusy(true)
     try {
-      setSettings(complaintData(await api.post('/api/campus/complaints/settings', { enabled: !settings.enabled })))
+      const updated = complaintData(await api.post('/api/campus/complaints/settings', { enabled: !settings.enabled }))
+      setSettings(updated); setComplaintAvailability(updated)
       setError(''); complaintChanged()
     } catch (e) { setError(complaintError(e)) } finally { setBusy(false) }
   }

@@ -108,6 +108,7 @@ const clearPortalSession = (portal) => {
   localStorage.removeItem('campusPermissions')
   localStorage.removeItem('campusIsSuperAdmin')
   localStorage.removeItem('campusFundTypes')
+  localStorage.removeItem('campusComplaintSession')
 }
 
 api.interceptors.response.use(
