@@ -79,7 +79,9 @@ public class NotificationsController : ControllerBase
     private bool TryGetCampusUserId(out int userId)
     {
         userId = 0;
-        if (User.HasClaim(c => c.Type == "FamilyID" || c.Type == "AuthSource")) return false;
+        // The shared issuer includes FamilyID="" in valid campus staff tokens.
+        if (User.HasClaim(c => c.Type == "AuthSource" ||
+            (c.Type == "FamilyID" && !string.IsNullOrWhiteSpace(c.Value)))) return false;
         return int.TryParse(User.FindFirst("FamilyDbId")?.Value, out userId) && userId > 0;
     }
 }

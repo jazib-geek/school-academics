@@ -70,7 +70,9 @@ public class ParentComplaintService(AppDbContext db, IOptions<ParentPushOptions>
                 ?? throw new ComplaintException(403, "Family sign-in is required.");
             return new(0, id, family, f.FatherName ?? "Parent", true, false);
         }
-        if (user.HasClaim(c => c.Type == "FamilyID")) throw new ComplaintException(403, "Campus staff sign-in is required.");
+        // A blank FamilyID is the current campus-login token format, not a parent identity.
+        if (user.HasClaim(c => c.Type == "FamilyID" && !string.IsNullOrWhiteSpace(c.Value)))
+            throw new ComplaintException(403, "Campus staff sign-in is required.");
         var staff = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.ID == id && u.IsActive == true, ct)
             ?? throw new ComplaintException(403, "Campus staff sign-in is required.");
         var rights = await db.UserRights.AsNoTracking().Where(r => r.UserName == staff.Username && r.HasAccess == true).Select(r => r.ModuleCode).ToListAsync(ct);

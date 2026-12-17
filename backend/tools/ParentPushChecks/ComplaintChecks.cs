@@ -4,6 +4,7 @@ using System.Threading.Channels;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using School.Application.Common;
 using School.Application.DTOs;
@@ -47,10 +48,11 @@ internal static class ComplaintChecks
         };
         Check(await controller.GetRecent(default) is Microsoft.AspNetCore.Mvc.UnauthorizedResult,"parent token cannot consume campus alert history");
         var service=new ParentComplaintService(db,Options.Create(new ParentPushOptions{Enabled=true}));
+        await CheckIssuedCampusTokens(db, service, campusNotifications, tenant);
         static ClaimsPrincipal Claims(params (string,string)[] claims)=>new(new ClaimsIdentity(claims.Select(c=>new Claim(c.Item1,c.Item2)),"test"));
         var parent=await service.ActorAsync(Claims(("FamilyDbId","1"),("FamilyID","101")),true,false,default);
-        var staff=await service.ActorAsync(Claims(("FamilyDbId","1")),false,false,default);
-        var viewer=await service.ActorAsync(Claims(("FamilyDbId","2")),false,false,default);
+        var staff=await service.ActorAsync(Claims(("FamilyDbId","1"),("FamilyID","")),false,false,default);
+        var viewer=await service.ActorAsync(Claims(("FamilyDbId","2"),("FamilyID","")),false,false,default);
         await Fails(403,()=>service.ActorAsync(Claims(("FamilyDbId","1"),("FamilyID","101")),false,false,default),"family token cannot impersonate campus user with same numeric ID");
         await Fails(403,()=>service.ActorAsync(Claims(("FamilyDbId","1"),("AuthSource","Employee")),false,false,default),"employee tokens cannot access campus complaints");
         await Fails(403,()=>service.ActorAsync(Claims(("FamilyDbId","1"),("FamilyID","202")),true,false,default),"family claim mismatch rejected");
@@ -125,6 +127,55 @@ internal static class ComplaintChecks
         await dispatcher.DispatchAsync("dc",default);
         Check(sender.ComplaintCalls.Count==beforeCalls&&sink.Calls.Count==beforeAlerts+1,"rotated device registrations cannot receive old complaint deliveries");
     }
+    static async Task CheckIssuedCampusTokens(AppDbContext db, ParentComplaintService service, CampusNotificationService notifications, TenantContext tenant)
+    {
+        // Exercise the actual issuer/validator rather than inventing a staff claim shape.
+        var key = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(64));
+        var config = new Microsoft.Extensions.Configuration.ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?> {
+            ["JwtSettings:Key"] = key, ["JwtSettings:Issuer"] = "campus-login-checks",
+            ["JwtSettings:Audience"] = "school-checks", ["JwtSettings:DurationInMinutes"] = "43200"
+        }).Build();
+        var issuer = new School.Infrastructure.Services.TokenService(config);
+        var handler = new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler();
+        ClaimsPrincipal Issue(int? familyId, string? source = null) {
+            var jwt = issuer.GenerateToken(1, familyId, "dc", source);
+            return handler.ValidateToken(jwt, new Microsoft.IdentityModel.Tokens.TokenValidationParameters {
+                ValidateIssuerSigningKey = true, IssuerSigningKey = new Microsoft.IdentityModel.Tokens.SymmetricSecurityKey(System.Text.Encoding.UTF8.GetBytes(key)),
+                ValidateIssuer = true, ValidIssuer = "campus-login-checks", ValidateAudience = true, ValidAudience = "school-checks",
+                ValidateLifetime = true, ClockSkew = TimeSpan.Zero
+            }, out _);
+        }
+        var campus = Issue(null);
+        Check(campus.HasClaim(c => c.Type == "FamilyID" && c.Value == ""), "issued and validated campus JWT retains the empty FamilyID claim");
+        var sink = new ComplaintSink();
+        School.API.Controllers.NotificationsController Controller(ClaimsPrincipal principal) => new(sink, notifications, tenant) {
+            ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext {
+                HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = principal, Response = { Body = new MemoryStream() } }
+            }
+        };
+        var controller = Controller(campus);
+        Check(await controller.GetRecent(default) is Microsoft.AspNetCore.Mvc.OkObjectResult, "real campus JWT can load alerts without triggering a login redirect");
+        Check(await controller.MarkAllRead(default) is Microsoft.AspNetCore.Mvc.OkObjectResult, "real campus JWT can acknowledge the general alert inbox");
+        await controller.StreamNotifications(default);
+        Check(controller.Response.StatusCode == 200 && controller.Response.ContentType == "text/event-stream", "real campus JWT opens the live alert stream");
+        Check((await service.ActorAsync(campus, false, false, default)).UserId == 1, "real campus JWT can access complaint reception");
+        Check((await service.ActorAsync(campus, false, true, default)).Settings, "real campus JWT can manage complaint settings with the required rights");
+        var complaints = new School.API.Controllers.CampusComplaintsController(service) { ControllerContext = controller.ControllerContext };
+        Check(await complaints.Availability(default) is Microsoft.AspNetCore.Mvc.OkObjectResult && await complaints.Settings(default) is Microsoft.AspNetCore.Mvc.OkObjectResult,
+            "real campus JWT reaches complaint availability and settings controllers");
+        var family = Issue(101);
+        var employee = Issue(null, "Employee");
+        foreach (var (principal, label) in new[] { (family, "parent"), (employee, "employee") }) {
+            var blocked = Controller(principal);
+            Check(await blocked.GetRecent(default) is Microsoft.AspNetCore.Mvc.UnauthorizedResult, $"real {label} JWT remains blocked from campus alert history");
+            Check(await blocked.MarkAllRead(default) is Microsoft.AspNetCore.Mvc.UnauthorizedResult, $"real {label} JWT remains blocked from campus alert read-all");
+            await blocked.StreamNotifications(default);
+            Check(blocked.Response.StatusCode == 401, $"real {label} JWT remains blocked before opening a campus stream");
+            await Fails(403, () => service.ActorAsync(principal, false, false, default), $"real {label} JWT remains blocked from complaint staff access");
+        }
+        var legacy = new ClaimsPrincipal(new ClaimsIdentity([new Claim("FamilyDbId","1"),new Claim("Campus","dc")],"legacy"));
+        Check(await Controller(legacy).GetRecent(default) is Microsoft.AspNetCore.Mvc.OkObjectResult, "older staff claim shape without FamilyID remains accepted");
+    }
     static JsonElement Json(object value)=>JsonSerializer.SerializeToElement(value);
     static void Check(bool value,string name){if(!value)throw new Exception("FAIL: "+name);Console.WriteLine("PASS: "+name);}
     static async Task Fails(int code,Func<Task> action,string name){try{await action();throw new Exception("Access allowed: "+name);}catch(ComplaintException e)when(e.Status==code){Console.WriteLine("PASS: "+name);}}
@@ -132,7 +183,9 @@ internal static class ComplaintChecks
 class ComplaintSink:ICampusNotificationSink
 {
     public List<CampusNotificationDto> Calls {get;}=[];
-    public ChannelReader<CampusNotificationDto> Subscribe(string campus,CancellationToken ct)=>Channel.CreateUnbounded<CampusNotificationDto>().Reader;
+    public ChannelReader<CampusNotificationDto> Subscribe(string campus,CancellationToken ct) {
+        var channel = Channel.CreateUnbounded<CampusNotificationDto>(); channel.Writer.Complete(); return channel.Reader;
+    }
     public ValueTask PublishAsync(string campus,CampusNotificationDto notification,CancellationToken ct){Calls.Add(notification);return ValueTask.CompletedTask;}
 }
 
