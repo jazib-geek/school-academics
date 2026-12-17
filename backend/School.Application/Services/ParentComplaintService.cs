@@ -50,10 +50,14 @@ public class ParentComplaintService(AppDbContext db, IOptions<ParentPushOptions>
 {
     public const string NotificationType = "parent_complaint";
     public static readonly ComplaintCategory[] Categories = [
-        new("academics", "Academics"), new("behaviour", "Behaviour"), new("fees", "Fees"),
-        new("transport", "Transport"), new("facilities", "Facilities / Cleanliness"),
-        new("administration", "Administration"), new("staff_communication", "Staff Communication"),
-        new("student_welfare", "Student Welfare"), new("other", "Other")];
+        new("academics", "General Academics"), new("class_test", "Class Tests"),
+        new("exams", "Examinations"), new("facilities", "Cleanliness"),
+        new("fees", "Fees & Financial Matters"), new("homework", "Homework"),
+        new("syllabus", "Syllabus"), new("other", "Other")];
+    // Older app sessions may still submit a category fetched before deployment.
+    // Keep those codes valid without offering them for new selections.
+    private static readonly HashSet<string> LegacyCategoryCodes = [
+        "behaviour", "transport", "administration", "staff_communication", "student_welfare"];
     public static readonly string[] Statuses = ["submitted", "in_progress", "awaiting_parent", "resolved", "closed"];
     public Task<bool> EnabledAsync(CancellationToken ct) => db.Set<ParentComplaintSetting>().AnyAsync(x => x.Id == 1 && x.Enabled, ct);
 
@@ -108,7 +112,11 @@ public class ParentComplaintService(AppDbContext db, IOptions<ParentPushOptions>
         (c.FamilyDbId == a.FamilyDbId && c.FamilyId == a.FamilyId && db.Students.Any(s => s.Reg_Id == c.StudentId && s.Family_Code == a.FamilyId && s.IsActive == true)));
     private IQueryable<ParentComplaint> Unread(IQueryable<ParentComplaint> q, ComplaintActor a) => a.IsParent
         ? q.Where(c => c.LastEventId > c.ParentReadEventId)
-        : q.Where(c => !db.Set<ParentComplaintRead>().Any(r => r.ComplaintId == c.Id && r.UserId == a.UserId && r.LastEventId >= c.LastEventId));
+        // Reception unread means a parent is waiting for a response, across all staff.
+        // Viewing, assignment and a status-only transition cannot acknowledge it.
+        : q.Where(c => c.IsOpen && db.Set<ParentComplaintEvent>().Any(parent => parent.ComplaintId == c.Id && parent.ActorSide == "parent"
+            && !db.Set<ParentComplaintEvent>().Any(response => response.ComplaintId == c.Id && response.ActorSide == "campus" && response.Id > parent.Id
+                && (response.Kind == "close" || (response.Kind != "assign" && response.Body != "")))));
     public async Task<object> SummaryAsync(ComplaintActor a, CancellationToken ct)
     {
         await RequireEnabledAsync(ct);
@@ -135,6 +143,7 @@ public class ParentComplaintService(AppDbContext db, IOptions<ParentPushOptions>
                 || db.Students.Any(s => s.Reg_Id == c.StudentId && s.FullName != null && s.FullName.Contains(term)));
         }
         var total = await q.CountAsync(ct);
+        var unreadIds = Unread(Accessible(a), a).Select(c => c.Id);
         if (export && total > 10000) throw new ComplaintException(400, "Narrow the filters to export at most 10,000 complaints.");
         var items = await q.OrderByDescending(c => c.UpdatedAtPkt).ThenByDescending(c => c.Id)
             .Skip(export ? 0 : (Math.Clamp(f.Page, 1, 100000) - 1) * 50).Take(export ? 10000 : 50)
@@ -142,8 +151,8 @@ public class ParentComplaintService(AppDbContext db, IOptions<ParentPushOptions>
                 c.Id, c.Subject, c.Category, c.Status, c.StudentId, c.FamilyId, c.AssignedUserId, c.Revision, c.CreatedAtPkt, c.UpdatedAtPkt,
                 studentName = db.Students.Where(s => s.Reg_Id == c.StudentId).Select(s => s.FullName).FirstOrDefault(),
                 className = db.Students.Where(s => s.Reg_Id == c.StudentId).Select(s => s.Section == null ? null : s.Section.ClassName).FirstOrDefault(),
-                assignee = db.Users.Where(u => u.ID == c.AssignedUserId).Select(u => u.Username).FirstOrDefault(),
-                unread = a.IsParent ? c.LastEventId > c.ParentReadEventId : !db.Set<ParentComplaintRead>().Any(r => r.ComplaintId == c.Id && r.UserId == a.UserId && r.LastEventId >= c.LastEventId)
+                assignee = a.IsParent ? (c.AssignedUserId == null ? null : "Administration") : db.Users.Where(u => u.ID == c.AssignedUserId).Select(u => u.Username).FirstOrDefault(),
+                unread = unreadIds.Contains(c.Id)
             }).AsNoTracking().ToListAsync(ct);
         return new { total, page = f.Page, pageSize = 50, items };
     }
@@ -158,7 +167,10 @@ public class ParentComplaintService(AppDbContext db, IOptions<ParentPushOptions>
             contact = s.Family == null ? null : s.Family.FatherMobileNo
         }).SingleAsync(ct);
         var events = await db.Set<ParentComplaintEvent>().AsNoTracking().Where(e => e.ComplaintId == id).OrderBy(e => e.Id)
-            .Select(e => new { e.Id, e.Kind, e.ActorSide, e.ActorName, e.Body, e.Status, e.CreatedAtPkt }).ToListAsync(ct);
+            .Select(e => new { e.Id, e.Kind, e.ActorSide,
+                ActorName = a.IsParent && e.ActorSide == "campus" ? "Administration" : e.ActorName,
+                Body = a.IsParent && e.Kind == "assign" ? "Assigned to Administration." : e.Body,
+                e.Status, e.CreatedAtPkt }).ToListAsync(ct);
         return new { complaint = new { c.Id, c.Subject, c.Category, c.Status, c.IsOpen, c.IncidentDate, c.AssignedUserId, c.Revision, c.LastEventId, c.CreatedAtPkt, c.UpdatedAtPkt }, child, events, canManage = a.Manage };
     }
     public async Task<object> LookupsAsync(ComplaintActor a, CancellationToken ct)
@@ -197,7 +209,7 @@ public class ParentComplaintService(AppDbContext db, IOptions<ParentPushOptions>
                 throw new ComplaintException(403, "Choose a child from your family.");
             if (await db.Set<ParentComplaint>().AnyAsync(c => c.StudentId == r.StudentId && c.IsOpen, ct))
                 throw new ComplaintException(409, "This child already has an active complaint. Please follow up in that thread.");
-            if (!Categories.Any(c => c.Code == r.Category)) throw new ComplaintException(400, "Choose an available category.");
+            if (!Categories.Any(c => c.Code == r.Category) && !LegacyCategoryCodes.Contains(r.Category)) throw new ComplaintException(400, "Choose an available category.");
             if (r.IncidentDate > PakistanTime.Today) throw new ComplaintException(400, "Incident date cannot be in the future.");
             var c = new ParentComplaint { StudentId = r.StudentId, FamilyDbId = a.FamilyDbId, FamilyId = a.FamilyId,
                 RequestId = r.RequestId, Subject = Text(r.Subject, 120, "Subject"), Category = r.Category, IncidentDate = r.IncidentDate,

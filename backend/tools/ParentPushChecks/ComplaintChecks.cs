@@ -60,6 +60,10 @@ internal static class ComplaintChecks
         var create=new ComplaintCommand{RequestId=Guid.NewGuid(),StudentId=11,Subject="Transport safety",Category="transport",Body="Please investigate.",IncidentDate=PakistanTime.Today};
         await Fails(404,()=>service.CreateAsync(parent,create,default),"disabled campus blocks creation");
         await service.SetEnabledAsync(staff,true,default);
+        var expectedCategories = new[] { "academics", "class_test", "exams", "facilities", "fees", "homework", "syllabus", "other" };
+        Check(ParentComplaintService.Categories.Select(c=>c.Code).SequenceEqual(expectedCategories), "new category catalog contains exactly eight choices in requested order");
+        var available = Json(await service.AvailabilityAsync(parent,default));
+        Check(available.GetProperty("categories").GetArrayLength()==8, "parent availability advertises only the replacement categories");
         await Fails(403,()=>service.CreateAsync(parent,new(){RequestId=Guid.NewGuid(),StudentId=22,Category="other",Subject="No",Body="No"},default),"parent cannot submit for another family");
         await Fails(400,()=>service.CreateAsync(parent,new(){RequestId=Guid.NewGuid(),StudentId=11,Category="invalid",Subject="No",Body="No"},default),"unknown backend category rejected");
         await Fails(400,()=>service.CreateAsync(parent,new(){RequestId=Guid.NewGuid(),StudentId=11,Category="other",Subject="No",Body="No",IncidentDate=PakistanTime.Today.AddDays(1)},default),"future incident date rejected");
@@ -76,21 +80,35 @@ internal static class ComplaintChecks
         await Fails(404,()=>service.DetailAsync(other,id,default),"another family cannot read complaint thread");
         await Fails(403,()=>service.UpdateAsync(viewer,id,new(){RequestId=Guid.NewGuid(),Revision=1,Body="no"},default),"view-only staff cannot reply");
         var first=await db.Set<ParentComplaintEvent>().Select(e=>e.Id).SingleAsync();
+        await service.DetailAsync(staff,id,default);
         await service.ReadAsync(staff,id,first,default);
-        Check(Json(await service.SummaryAsync(staff,default)).GetProperty("unreadCount").GetInt32()==0&&Json(await service.SummaryAsync(viewer,default)).GetProperty("unreadCount").GetInt32()==1,"read positions are per staff user");
+        Check(Json(await service.SummaryAsync(staff,default)).GetProperty("unreadCount").GetInt32()==1&&Json(await service.SummaryAsync(viewer,default)).GetProperty("unreadCount").GetInt32()==1,"viewing or legacy read calls keep complaint unread for all staff until a response");
+        Check(Json(await service.ListAsync(staff,new(){Unread=true},default)).GetProperty("total").GetInt32()==1,"unread roster agrees with reception summary");
         var update=new ComplaintCommand{RequestId=Guid.NewGuid(),Revision=1,Action="await_parent",Body="Which bus?"};
         await service.UpdateAsync(staff,id,update,default);await service.UpdateAsync(staff,id,update,default);
         Check(await db.Set<ParentComplaintEvent>().CountAsync()==2,"event retry does not duplicate notification");
         await service.ReadAsync(staff,id,first,default);
-        Check(Json(await service.SummaryAsync(staff,default)).GetProperty("unreadCount").GetInt32()==1,"reading old snapshot does not clear concurrent update");
+        Check(Json(await service.SummaryAsync(staff,default)).GetProperty("unreadCount").GetInt32()==0&&Json(await service.SummaryAsync(viewer,default)).GetProperty("unreadCount").GetInt32()==0,"saved response clears pending flag for the entire reception");
+        Check(Json(await service.SummaryAsync(parent,default)).GetProperty("unreadCount").GetInt32()==1,"parent still sees unread campus updates");
+        var responseId=await db.Set<ParentComplaintEvent>().MaxAsync(e=>e.Id);
+        await service.ReadAsync(parent,id,responseId,default);
+        Check(Json(await service.SummaryAsync(parent,default)).GetProperty("unreadCount").GetInt32()==0,"parent timeline retains normal read acknowledgements");
         await Fails(400,()=>service.ReadAsync(staff,id,long.MaxValue,default),"cannot mark unseen/future event read");
         await Fails(409,()=>service.UpdateAsync(parent,id,new(){RequestId=Guid.NewGuid(),Revision=1,Body="stale"},default),"stale revision prevents lost update");
         await service.UpdateAsync(parent,id,new(){RequestId=Guid.NewGuid(),Revision=2,Body="Bus 3"},default);
         Check((await db.Set<ParentComplaint>().AsNoTracking().SingleAsync()).Status=="in_progress","parent reply resumes work from awaiting parent");
+        Check(Json(await service.SummaryAsync(staff,default)).GetProperty("unreadCount").GetInt32()==1,"new parent response makes complaint unread again");
         await service.UpdateAsync(staff,id,new(){RequestId=Guid.NewGuid(),Revision=3,Action="resolve",Body="Bus inspected"},default);
         await Fails(409,()=>service.CreateAsync(parent,new(){RequestId=Guid.NewGuid(),StudentId=11,Category="other",Subject="New",Body="No"},default),"resolved complaint keeps child slot until closure");
         await service.UpdateAsync(parent,id,new(){RequestId=Guid.NewGuid(),Revision=4,Action="reopen",Body="Issue persists"},default);
         await service.UpdateAsync(staff,id,new(){RequestId=Guid.NewGuid(),Revision=5,Action="assign",AssignedUserId=2},default);
+        Check(Json(await service.SummaryAsync(staff,default)).GetProperty("unreadCount").GetInt32()==1,"assignment alone cannot clear an unanswered parent complaint");
+        var parentView=Json(await service.DetailAsync(parent,id,default));
+        Check(parentView.GetProperty("events").EnumerateArray().Where(e=>e.GetProperty("ActorSide").GetString()=="campus").All(e=>e.GetProperty("ActorName").GetString()=="Administration"),"parents see Administration for all historical and new campus actors");
+        Check(parentView.GetProperty("events").EnumerateArray().Single(e=>e.GetProperty("Kind").GetString()=="assign").GetProperty("Body").GetString()=="Assigned to Administration.","assignment audit does not leak staff usernames to parents");
+        Check(Json(await service.ListAsync(parent,new(),default)).GetProperty("items")[0].GetProperty("assignee").GetString()=="Administration","parent roster hides assignee username");
+        Check(Json(await service.DetailAsync(staff,id,default)).GetProperty("events").EnumerateArray().Any(e=>e.GetProperty("ActorName").GetString()=="admin"),"campus timeline retains actual staff identity");
+        Check(Json(await service.DetailAsync(staff,id,default)).GetProperty("events").EnumerateArray().Single(e=>e.GetProperty("Kind").GetString()=="assign").GetProperty("Body").GetString()=="Assigned to viewer.","campus assignment audit retains assignee identity");
         await service.UpdateAsync(staff,id,new(){RequestId=Guid.NewGuid(),Revision=6,Action="resolve",Body="Fixed and checked"},default);
         await service.UpdateAsync(parent,id,new(){RequestId=Guid.NewGuid(),Revision=7,Action="close",Body="Confirmed resolved"},default);
         await Fails(409,()=>service.UpdateAsync(parent,id,new(){RequestId=Guid.NewGuid(),Revision=8,Body="No"},default),"closed thread is immutable");
@@ -126,6 +144,24 @@ internal static class ComplaintChecks
         await db.Set<ParentPushDevice>().Where(d=>d.Id==1).ExecuteUpdateAsync(s=>s.SetProperty(d=>d.RegistrationVersion,rotatedVersion));
         await dispatcher.DispatchAsync("dc",default);
         Check(sender.ComplaintCalls.Count==beforeCalls&&sink.Calls.Count==beforeAlerts+1,"rotated device registrations cannot receive old complaint deliveries");
+        var pendingBefore=Json(await service.SummaryAsync(staff,default)).GetProperty("unreadCount").GetInt32();
+        await service.UpdateAsync(staff,leasedId,new(){RequestId=Guid.NewGuid(),Revision=1,Action="start"},default);
+        Check(Json(await service.SummaryAsync(staff,default)).GetProperty("unreadCount").GetInt32()==pendingBefore,"selecting and saving a status without a reply keeps complaint unread");
+        await service.UpdateAsync(staff,leasedId,new(){RequestId=Guid.NewGuid(),Revision=2,Action="close",Body="Handled by the office"},default);
+        Check(Json(await service.SummaryAsync(staff,default)).GetProperty("unreadCount").GetInt32()==pendingBefore-1,"staff closure clears an unanswered complaint");
+        Check(Json(await service.ListAsync(staff,new(){Unread=true},default)).GetProperty("items").EnumerateArray().All(e=>e.GetProperty("Id").GetInt32()!=leasedId),"closed complaint is absent from unread filter");
+        await using var sqlDb=new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlServer("Server=unused;Database=unused;Integrated Security=true;TrustServerCertificate=true").Options);
+        var sqlService=new ParentComplaintService(sqlDb,Options.Create(new ParentPushOptions()));
+        var unreadQuery=(IQueryable<ParentComplaint>)typeof(ParentComplaintService).GetMethod("Unread",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.Invoke(sqlService,[sqlDb.Set<ParentComplaint>(),staff])!;
+        var sql=unreadQuery.Select(c=>new{c.Id,unread=unreadQuery.Select(u=>u.Id).Contains(c.Id)}).ToQueryString();
+        Check(sql.Contains("EXISTS")&&sql.Contains("ActorSide")&&sql.Contains("Body"),"pending-response query and roster projection translate with production SQL Server provider without connecting");
+        foreach (var category in expectedCategories.Concat(new[] { "behaviour", "transport", "administration", "staff_communication", "student_welfare" })) {
+            var categoryResult=Json(await service.CreateAsync(parent,new(){RequestId=Guid.NewGuid(),StudentId=12,Category=category,Subject="Category check",Body="Fixture category verification"},default));
+            var categoryId=categoryResult.GetProperty("complaint").GetProperty("Id").GetInt32();
+            Check(categoryResult.GetProperty("complaint").GetProperty("Category").GetString()==category,$"category {category} accepted without rewriting stored code");
+            Check(Json(await service.ListAsync(staff,new(){Category=category},default)).GetProperty("total").GetInt32()>0,$"category {category} remains filterable");
+            await service.UpdateAsync(staff,categoryId,new(){RequestId=Guid.NewGuid(),Revision=1,Action="close",Body="Fixture complete"},default);
+        }
     }
     static async Task CheckIssuedCampusTokens(AppDbContext db, ParentComplaintService service, CampusNotificationService notifications, TenantContext tenant)
     {
