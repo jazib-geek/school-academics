@@ -18,6 +18,7 @@ import {
   Scale,
   Search,
   Shield,
+  ShieldCheck,
   Smartphone,
   UserRound,
   Wallet,
@@ -25,6 +26,8 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import CampusShell from '../../../components/campus/CampusShell.jsx'
+import { DatabaseBackupSummary } from '../../../components/campus/DatabaseBackupPanel.jsx'
+import { useDatabaseBackup } from '../../../contexts/DatabaseBackupContext.jsx'
 import CampusReportPrintHeader from '../../../components/campus/CampusReportPrintHeader.jsx'
 import { closeDay, getDayClosingPreview } from '../../../services/accountService'
 import {
@@ -50,6 +53,8 @@ function formatDateLabel(value) {
 }
 
 export default function CampusDayClosingPage() {
+  const { data: backupData, load: refreshBackup } = useDatabaseBackup()
+  const closingBackup = backupData?.backup
   const [date, setDate] = useState(todayInput())
   const [preview, setPreview] = useState(null)
   const [remainingCash, setRemainingCash] = useState('')
@@ -96,6 +101,7 @@ export default function CampusDayClosingPage() {
     }
 
     setIsConfirmOpen(true)
+    void refreshBackup()
   }
 
   const confirmCloseDay = async () => {
@@ -179,6 +185,7 @@ export default function CampusDayClosingPage() {
                   <p className="text-sm text-slate-500">
                     Record cash handed to owner for the day. This does not affect income or expenses.
                   </p>
+                  <DatabaseBackupSummary refreshKey={preview?.closing?.id} />
                 </div>
               </div>
               {preview?.isClosed ? (
@@ -569,6 +576,11 @@ export default function CampusDayClosingPage() {
                   After closing, this day is locked and the amounts cannot be changed from this screen.
                 </p>
               </div>
+              {closingBackup?.eligible && closingBackup.enabled && <div className={`flex items-start gap-3 rounded-xl border px-3 py-3 ${closingBackup.workerReady ? 'border-indigo-100 bg-indigo-50 text-indigo-900' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>
+                <ShieldCheck size={20} className="mt-0.5 shrink-0" />
+                <div><p className="font-semibold">{closingBackup.workerReady ? 'This will also back up your campus data.' : 'This will also queue a campus backup.'}</p>
+                  <p className="mt-1 text-xs leading-5 opacity-80">{closingBackup.workerReady ? 'After closing, a secure backup will start automatically. Progress will appear on screen.' : 'Backup processing is currently unavailable. The request will wait until the service resumes.'}</p></div>
+              </div>}
             </div>
 
             <div className="flex justify-end gap-2 bg-slate-50 px-5 py-4">

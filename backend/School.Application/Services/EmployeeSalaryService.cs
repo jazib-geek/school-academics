@@ -171,6 +171,9 @@ public class EmployeeSalaryService : IEmployeeSalaryService
         int sundaysToInclude)
     {
         await using var context = CreateCampusContext(connectionString);
+        await using var backupLease = await CampusBackupLock.TryAcquireAsync(context, false, CancellationToken.None);
+        if (backupLease is null)
+            throw new InvalidOperationException("This campus is being backed up. Please retry salary calculation shortly.");
 
         var employees = await context.Employees
             .AsNoTracking()

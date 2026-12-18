@@ -20,6 +20,7 @@ internal sealed class B2NativeClient
     private string? _authToken;
     private string? _accountId;
     private string? _bucketId;
+    private bool _bucketIsPrivate;
     private DateTime _authExpiresUtc = DateTime.MinValue;
 
     public B2NativeClient(BackblazeStorageOptions options, ILogger logger, HttpClient http)
@@ -47,6 +48,7 @@ internal sealed class B2NativeClient
                 ["bucketId"] = _bucketId,
                 ["maxFileCount"] = 100,
                 ["startFileName"] = startFileName,
+                ["prefix"] = fileName,
             };
             if (!string.IsNullOrWhiteSpace(startFileId))
             {
@@ -179,7 +181,7 @@ internal sealed class B2NativeClient
 
         using var doc = await PostAsync(
             "b2_list_buckets",
-            new Dictionary<string, object?> { ["accountId"] = _accountId },
+            new Dictionary<string, object?> { ["accountId"] = _accountId, ["bucketName"] = _options.BucketName },
             cancellationToken).ConfigureAwait(false);
 
         foreach (var bucket in doc.RootElement.GetProperty("buckets").EnumerateArray())
@@ -190,11 +192,19 @@ internal sealed class B2NativeClient
                     StringComparison.Ordinal))
             {
                 _bucketId = bucket.GetProperty("bucketId").GetString();
+                _bucketIsPrivate = bucket.GetProperty("bucketType").GetString() == "allPrivate";
                 return;
             }
         }
 
         throw new InvalidOperationException($"Backblaze bucket '{_options.BucketName}' was not found.");
+    }
+
+    public async Task RequirePrivateBucketAsync(CancellationToken ct)
+    {
+        await EnsureAuthorizedAsync(ct);
+        await EnsureBucketIdAsync(ct);
+        if (!_bucketIsPrivate) throw new InvalidOperationException("Database backups require a private Backblaze bucket.");
     }
 
     private async Task<JsonDocument> PostAsync(

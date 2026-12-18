@@ -11,11 +11,13 @@ import {
   Phone,
   Receipt,
   Save,
+  ShieldCheck,
   Upload,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { ComplaintSettingsPanel } from '../../../components/campus/ComplaintControls.jsx'
 import CampusShell from '../../../components/campus/CampusShell.jsx'
+import DatabaseBackupPanel from '../../../components/campus/DatabaseBackupPanel.jsx'
 import FeeReminderNoticeTemplatesSection from '../../../components/campus/FeeReminderNoticeTemplatesSection.jsx'
 import {
   SettingsCard,
@@ -59,6 +61,7 @@ const SETTINGS_SECTIONS = [
   { id: 'notices', label: 'Fee reminder notices', icon: Mail },
   { id: 'attendance', label: 'Attendance', icon: Fingerprint },
   { id: 'salary', label: 'Salary', icon: Banknote },
+  { id: 'backups', label: 'Database backup', icon: ShieldCheck },
 ]
 
 const emptyForm = () => {
@@ -370,6 +373,7 @@ function CampusProfileSettingsPage() {
 
   const renderSection = () => {
     switch (activeSection) {
+      case 'backups': return <DatabaseBackupPanel settings />
       case 'parent-app': return <ComplaintSettingsPanel />
       case 'general':
         return (
@@ -693,7 +697,7 @@ function CampusProfileSettingsPage() {
     }
   }
 
-  const showSaveBar = activeSection !== 'parent-app' && (activeSection !== 'notices' || isDirty)
+  const showSaveBar = !['parent-app', 'backups'].includes(activeSection) && (activeSection !== 'notices' || isDirty)
 
   return (
     <CampusShell headerContext="Institute Settings">
@@ -728,6 +732,7 @@ function CampusProfileSettingsPage() {
                         key={id}
                         type="button"
                         onClick={() => setActiveSection(id)}
+                        aria-current={active ? 'page' : undefined}
                         className={`inline-flex shrink-0 items-center gap-2.5 whitespace-nowrap rounded-lg px-3 py-2 text-left text-[13px] font-medium transition ${
                           active ? 'bg-indigo-50 text-[#405189]' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-800'
                         }`}

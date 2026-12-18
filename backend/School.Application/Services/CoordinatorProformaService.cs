@@ -312,6 +312,8 @@ public class CoordinatorProformaService : ICoordinatorProformaService
     {
         var connection = ResolveCampusConnection(campusKey);
         await using var campusContext = CreateCampusContext(connection);
+        await using var backupLease = await CampusBackupLock.TryAcquireAsync(campusContext, false, cancellationToken);
+        if (backupLease is null) throw new InvalidOperationException("This campus is being backed up. Please retry shortly.");
 
         var coordinators = await campusContext.Employees.AsNoTracking()
             .Where(e => e.IsActive == true && e.DesignationID == EmployeeDesignations.Coordinator)
@@ -364,6 +366,8 @@ public class CoordinatorProformaService : ICoordinatorProformaService
     {
         var connection = ResolveCampusConnection(campusKey);
         await using var campusContext = CreateCampusContext(connection);
+        await using var backupLease = await CampusBackupLock.TryAcquireAsync(campusContext, false, cancellationToken);
+        if (backupLease is null) throw new InvalidOperationException("This campus is being backed up. Please retry shortly.");
 
         var report = await campusContext.CoordinatorProformaReportRecords.AsNoTracking()
             .FirstOrDefaultAsync(r => r.Id == reportId, cancellationToken);
@@ -398,6 +402,8 @@ public class CoordinatorProformaService : ICoordinatorProformaService
 
         var connection = ResolveCampusConnection(campusKey);
         await using var campusContext = CreateCampusContext(connection);
+        await using var backupLease = await CampusBackupLock.TryAcquireAsync(campusContext, false, cancellationToken);
+        if (backupLease is null) throw new InvalidOperationException("This campus is being backed up. Please retry shortly.");
 
         var report = await campusContext.CoordinatorProformaReportRecords
             .FirstOrDefaultAsync(r => r.Id == reportId, cancellationToken)
@@ -444,6 +450,8 @@ public class CoordinatorProformaService : ICoordinatorProformaService
     {
         var connection = ResolveCampusConnection(campusKey);
         await using var campusContext = CreateCampusContext(connection);
+        await using var backupLease = await CampusBackupLock.TryAcquireAsync(campusContext, false, cancellationToken);
+        if (backupLease is null) throw new InvalidOperationException("This campus is being backed up. Please retry shortly.");
 
         var report = await campusContext.CoordinatorProformaReportRecords
             .FirstOrDefaultAsync(r => r.Id == reportId, cancellationToken)

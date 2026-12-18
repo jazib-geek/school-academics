@@ -11,13 +11,16 @@ public class DayClosingService : IDayClosingService
 {
     private readonly AppDbContext _context;
     private readonly ICampusNotificationService _notificationService;
+    private readonly IDayClosingBackup? _backup;
 
     public DayClosingService(
         AppDbContext context,
-        ICampusNotificationService notificationService)
+        ICampusNotificationService notificationService,
+        IDayClosingBackup? backup = null)
     {
         _context = context;
         _notificationService = notificationService;
+        _backup = backup;
     }
 
     public async Task<DayClosingPreviewDto> GetPreviewAsync(
@@ -154,8 +157,17 @@ public class DayClosingService : IDayClosingService
             CreatedAtPkt = PakistanTime.Now
         };
 
+        var queueBackup = _backup is not null && await _backup.ShouldQueueAsync(cancellationToken);
+        await using var transaction = queueBackup
+            ? await _context.Database.BeginTransactionAsync(cancellationToken)
+            : null;
         _context.DayClosings.Add(entity);
         await _context.SaveChangesAsync(cancellationToken);
+        if (queueBackup)
+        {
+            await _backup!.QueueAsync(entity.ClosingDate, cancellationToken);
+            await transaction!.CommitAsync(cancellationToken);
+        }
 
         var actor = string.IsNullOrWhiteSpace(user) ? "Staff" : user;
         await _notificationService.PublishAsync(

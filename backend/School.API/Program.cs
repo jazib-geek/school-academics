@@ -17,10 +17,17 @@ using School.Infrastructure.Data;
 using School.Infrastructure.Repositories;
 using School.Infrastructure.Services;
 using System.Text;
+using School.API.Services.Backups;
 
 Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.Configure<DatabaseBackupOptions>(builder.Configuration.GetSection("DatabaseBackups"));
+builder.Services.AddScoped<CampusBackupStore>();
+builder.Services.AddScoped<IDayClosingBackup>(sp => sp.GetRequiredService<CampusBackupStore>());
+builder.Services.AddSingleton<IDatabaseBackupExporter, DatabaseBackupExporter>();
+builder.Services.AddSingleton<IDatabaseBackupStorage, DatabaseBackupStorage>();
+builder.Services.AddHostedService<DatabaseBackupWorker>();
 
 ValidateCampusConfiguration(builder.Configuration, builder.Environment);
 
@@ -285,6 +292,7 @@ app.UseHttpsRedirection();
 app.UseCors("FrontendCors");
 app.UseAuthentication();          
 app.UseMiddleware<CampusMiddleware>();   
+app.UseMiddleware<CampusBackupMiddleware>();
 app.UseAuthorization();           
 
 app.MapControllers();

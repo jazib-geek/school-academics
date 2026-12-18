@@ -74,6 +74,8 @@ public class ChatPurgeService : BackgroundService
                     .UseSqlServer(campus.Value!)
                     .Options;
                 await using var context = new AppDbContext(options);
+                await using var backupLease = await CampusBackupLock.TryAcquireAsync(context, false, stoppingToken);
+                if (backupLease is null) continue;
                 var deleted = await ChatService.PurgeExpiredAsync(context, stoppingToken);
                 if (deleted > 0)
                     _logger.LogInformation("Chat purge removed {Count} messages on campus {Campus}.", deleted, campus.Key);

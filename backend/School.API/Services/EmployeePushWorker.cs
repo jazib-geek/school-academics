@@ -26,6 +26,9 @@ public class EmployeePushWorker(IServiceScopeFactory scopes, IConfiguration conf
                         var tenant = scope.ServiceProvider.GetRequiredService<TenantContext>();
                         tenant.Campus = campus.Key.ToLowerInvariant();
                         tenant.ConnectionString = campus.Value!;
+                        await using var backupLease = await School.Infrastructure.Data.CampusBackupLock.TryAcquireAsync(
+                            scope.ServiceProvider.GetRequiredService<School.Infrastructure.Data.AppDbContext>(), false, stoppingToken);
+                        if (backupLease is null) continue;
                         await scope.ServiceProvider.GetRequiredService<EmployeePushDispatcher>()
                             .DispatchAsync(tenant.Campus, stoppingToken);
                     }

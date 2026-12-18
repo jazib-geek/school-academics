@@ -17,6 +17,7 @@ public class EmployeePushRegistry(Func<AppDbContext> createContext)
             || fid.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-' && c != '_'))
             throw new ArgumentException("A valid installation ID and Firebase Installation ID are required.");
         await using var db = createContext();
+        await using var backupLease = await AcquireBackupLeaseAsync(db, ct);
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(fid)));
         var matches = await db.Set<EmployeePushDevice>()
             .Where(d => d.InstallationId == installationId || d.FidHash == hash).ToListAsync(ct);
@@ -45,6 +46,7 @@ public class EmployeePushRegistry(Func<AppDbContext> createContext)
     public async Task UnregisterAsync(string campus, int employeeId, Guid installationId, CancellationToken ct)
     {
         await using var db = createContext();
+        await using var backupLease = await AcquireBackupLeaseAsync(db, ct);
         var version = Guid.NewGuid();
         await db.Set<EmployeePushDevice>()
             .Where(d => d.InstallationId == installationId && d.Campus == campus && d.EmployeeId == employeeId)
@@ -55,6 +57,7 @@ public class EmployeePushRegistry(Func<AppDbContext> createContext)
     public async Task<List<EmployeePushDevice>> ForEmployeesAsync(string campus, int[] employeeIds, CancellationToken ct)
     {
         await using var db = createContext();
+        await using var backupLease = await AcquireBackupLeaseAsync(db, ct);
         return await db.Set<EmployeePushDevice>().AsNoTracking()
             .Where(d => d.Campus == campus && employeeIds.Contains(d.EmployeeId) && d.IsActive).ToListAsync(ct);
     }
@@ -62,6 +65,7 @@ public class EmployeePushRegistry(Func<AppDbContext> createContext)
     public async Task<string?> ResolveAsync(Guid deviceId, Guid version, string campus, int employeeId, CancellationToken ct)
     {
         await using var db = createContext();
+        await using var backupLease = await AcquireBackupLeaseAsync(db, ct);
         return await db.Set<EmployeePushDevice>().Where(d => d.Id == deviceId && d.RegistrationVersion == version
             && d.Campus == campus && d.EmployeeId == employeeId && d.IsActive).Select(d => d.Fid).SingleOrDefaultAsync(ct);
     }
@@ -69,7 +73,12 @@ public class EmployeePushRegistry(Func<AppDbContext> createContext)
     public async Task InvalidateAsync(Guid deviceId, Guid version, CancellationToken ct)
     {
         await using var db = createContext();
+        await using var backupLease = await AcquireBackupLeaseAsync(db, ct);
         await db.Set<EmployeePushDevice>().Where(d => d.Id == deviceId && d.RegistrationVersion == version)
             .ExecuteUpdateAsync(s => s.SetProperty(d => d.IsActive, false), ct);
     }
+
+    private static async Task<IAsyncDisposable> AcquireBackupLeaseAsync(AppDbContext db, CancellationToken ct) =>
+        await CampusBackupLock.TryAcquireAsync(db, false, ct)
+        ?? throw new InvalidOperationException("The employee notification database is exporting a backup. Please retry shortly.");
 }

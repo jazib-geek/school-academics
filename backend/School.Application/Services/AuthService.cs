@@ -141,6 +141,8 @@ public class AuthService : IAuthService
         }
 
         await using var targetContext = CreateCampusContext(connectionString);
+        await using var backupLease = await CampusBackupLock.TryAcquireAsync(targetContext, false, cancellationToken);
+        if (backupLease is null) throw new InvalidOperationException("This campus is being backed up. Please retry shortly.");
         var targetUser = await targetContext.Users
             .AsNoTracking()
             .FirstOrDefaultAsync(
